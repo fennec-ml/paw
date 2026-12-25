@@ -25,15 +25,15 @@ let a_host_of (entry : _ Host_router.entry) =
   match entry.patterns with Host_pattern.Exact host :: _ -> host | Suffix suffix :: _ -> "app" ^ suffix | (Any :: _ | []) -> "localhost"
 
 (* Each port with the endpoints that answer there. In production it is one, and the host of a request says which it is for. In
-   development each endpoint has one that needs no name: there everything is as if a request had come for its host, so also who else answers
-   for that. The common one stays as in production, so that hosts can be tried out. *)
+   development each endpoint has one more, which needs no name: there everything is as if a request had come for its host, so also who
+   else answers for that. *)
 let doors plan router =
   let by_host ~host = Host_router.route_all router ~host in
   let own index entry =
     let endpoints = by_host ~host:(a_host_of entry) in
     (Port_plan.endpoint_port plan ~index, fun ~host:_ -> endpoints)
   in
-  (Port_plan.gateway plan, by_host) :: (if Port_plan.count plan = 0 || Port_plan.is_alone plan then [] else List.mapi own (Host_router.entries router))
+  (Port_plan.gateway plan, by_host) :: (if Port_plan.count plan > 0 then List.mapi own (Host_router.entries router) else [])
 
 (* SIGINT and SIGTERM begin the end. A signal can come at any moment, so all that happens there is one byte into a pipe. The handlers are
    as they were before the pipe is closed, so that no later signal writes into a file that has its number by then. *)

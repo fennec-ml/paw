@@ -31,8 +31,7 @@ val main : (Eio_unix.Stdenv.base -> 'a) -> 'a
 (** Serves these endpoints until SIGINT or SIGTERM comes. Then nobody new is let in, what has been asked is answered, and the rest is closed: a browser comes back to the next server.
 
     In production there is one port for all, at every address of the machine, and as many domains as it has cores. In development there is
-    one domain, for this machine only. The common port goes by the host there, too, and beside it each endpoint has one that needs none, unless a
-    single one is there for all hosts. {!Listener} says how [PAW_HOST] and
+    one domain, and each endpoint has a port of its own beside the common one, for this machine only. {!Listener} says how [PAW_HOST] and
     [PAW_PORT] change that, and systemd can have opened the socket already.
 
     @param timeout how many seconds a client is waited for that does not go on: 30

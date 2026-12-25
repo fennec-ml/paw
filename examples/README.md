@@ -1,6 +1,7 @@
 # Examples
 
-Each file is a whole program. `dune exec examples/hello.exe` starts one, and then it is at <http://localhost:4000>. Those with hosts, `hosts` and `https`, say where else they are.
+Each file is a whole program. `dune exec examples/hello.exe` starts one, and then it is at <http://localhost:4000>. Those with hosts, `hosts` and `https`, are
+behind it, at 4001 and so on.
 
 | | |
 |---|---|

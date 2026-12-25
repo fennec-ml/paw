@@ -9,7 +9,7 @@ it is in production. [PAW_ENV=production] or [PAW_ENV=development] says it outri
 
 {1 Hosts and HTTPS on your own machine}
 
-An app with hosts, [~hosts:\[ "*.example.com" \]], is at two ports in development. At the first one, 4000, the host counts as in production, and one that nobody has is a 404:
+In development the host of a request counts at port 4000 as it does in production, and one that nobody has is a 404. So with [~hosts:\[ "*.example.com" \]]:
 
 {v
 curl -H "Host: shop.example.com" localhost:4000

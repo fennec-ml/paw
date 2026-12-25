@@ -13,16 +13,17 @@ type listening = {
           ["[::]:8080"] *)
   plain : string list;  (** beside https, where plain HTTP is answered with the way to it *)
   urls : (string * string) list;
-      (** (endpoint name, url) for each in development, where each has a port that needs no host. None in production: all share one there, and
+      (** (endpoint name, url) for each in development, where each has a port of its own. None in production: all share one there, and
           the host of a request says which it is for. *)
 }
 
-(** All of it in a sentence without its beginning and end, for a line at the start of an app: ["serving on 0.0.0.0:8080 and [::]:8080"]. *)
+(** All of it in a sentence without its beginning and end, for a line at the start of an app: ["serving on 0.0.0.0:8080 and [::]:8080"], or in
+    development ["serving web at http://localhost:4001, and by host, as in production, at 127.0.0.1:4000"]. *)
 val in_words : listening -> string
 
 type t = Listener.t * Port_plan.t
 
-(** Where to listen, from the environment. In production there is one port, and in development more: {!Parts.Port_plan}. *)
+(** Where to listen, from the environment. In production there is one port, and in development one more for each endpoint. *)
 val of_env : dev:bool -> tls:bool -> _ Host_router.entry list -> (t, string) result
 
 (** Where each endpoint is in development. *)

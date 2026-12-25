@@ -21,8 +21,8 @@ type t = Conn.t -> Conn.t
 (** Serves these endpoints until the process is told to stop (SIGTERM or SIGINT), and lets the requests that have begun come to their end.
     It speaks HTTP/1.1, HTTP/2 and websockets, compresses responses for whoever takes gzip, and uses all cores.
 
-    In development it is there for this machine only, at port 4000, where the host of a request counts as in production. Endpoints
-    with hosts have a port of their own behind that, which needs no host. In production
+    In development it is there for this machine only, at port 4000, where the host of a request counts as in production. Behind that
+    each endpoint has a port of its own, which needs no host. In production
     ([PAW_ENV=production]) it listens at every address, at the port in [PAW_PORT] or [PORT], or else at 80. With a certificate that is 443,
     and whoever comes to port 80 is sent on.
 

@@ -36,12 +36,13 @@ let () = Paw.serve [ app ]
 
 ```
 $ dune exec ./hello.exe &
-paw: serving app at http://localhost:4000, for this machine only. This is development; PAW_ENV=production is for everybody
+paw: serving app at http://localhost:4001, and by host, as in production, at 127.0.0.1:4000, for this machine only. This is development; PAW_ENV=production is for everybody
 $ curl localhost:4000/users/7
 This is user 7
 ```
 
-With `PAW_ENV=production` the same program listens for everybody, on all cores.
+With `PAW_ENV=production` the same program listens for everybody, on all cores. Port 4000 behaves as it will then, so an app for several hosts can be tried out before:
+`curl -H "Host: admin.example.com" localhost:4000`. At its own port, 4001 and so on, each app is there without a host.
 
 ## One idea
 
