@@ -23,7 +23,7 @@ Each folder of `lib` stands on those before it.
 | `crypto` | AES-GCM and SHA-256 with the instructions of ARM, a library of its own, since TLS needs it, too. Not seen from outside. |
 
 `vendor/tls` is the library [tls](https://github.com/mirleft/ocaml-tls) with a few changes. [Its README](../vendor/tls/README.md) says which, why, and how to take a newer version. Nothing of it is in an
-interface of paw, so it can go again without anybody noticing.
+interface of paw, so nobody outside depends on it.
 
 ## The way of a request
 

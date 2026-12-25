@@ -1,7 +1,7 @@
 # tls, with changes
 
 This is [ocaml-tls](https://github.com/mirleft/ocaml-tls) 2.1.5 (`lib/`, and `tls_eio.ml` from `eio/`), under its own [license](LICENSE.md). It is here because encryption is most of what
-an answer over HTTPS costs, and what makes that fast on ARM cannot be given to the library from outside. It goes as soon as the library can do it itself.
+an answer over HTTPS costs, and what makes that fast on ARM cannot be given to the library from outside. It is here to stay.
 
 All changes are marked with `PAW`:
 
