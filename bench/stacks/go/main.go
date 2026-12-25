@@ -30,7 +30,12 @@ func main() {
 	if port == "" {
 		port = "8080"
 	}
-	if err := http.ListenAndServe("127.0.0.1:"+port, mux); err != nil {
+	// HTTP/2 without TLS has to be asked for
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
+	server := http.Server{Addr: "127.0.0.1:" + port, Handler: mux, Protocols: protocols}
+	if err := server.ListenAndServe(); err != nil {
 		panic(err)
 	}
 }

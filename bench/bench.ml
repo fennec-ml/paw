@@ -1,22 +1,13 @@
-(* paw micro-benchmark suite — the per-request hot path, measured apples-to-apples.
+(* What Paw itself takes for a request, without sockets: the time, and how much memory it asks for. The second one matters as much, as
+   all domains stop for the collection of what is thrown away.
 
-   Run:  dune exec examples/paw_bench/bench.exe
-
-   Reports, per operation:
-     - ns/op : wall-clock nanoseconds (single-request latency)
-     - B/op  : bytes allocated (GC pressure — the metric that caps BOTH single-request
-               speed and multicore throughput, since OCaml 5's GC is a cross-domain
-               bottleneck: fewer allocations ⇒ less GC ⇒ better parallel scaling)
-
-   Pure in-memory (no sockets), so numbers are stable run-to-run and isolate the
-   framework's own cost. Keep this file stable so before/after diffs are comparable. *)
+   dune exec --release ./bench/bench.exe *)
 
 module H = Paw.Http
 
-(* run [f] [iters] times after a warm-up; report ns/op + bytes-allocated/op *)
+(* after some that do not count, so that all is in the caches *)
 let bench name ~iters (f : unit -> unit) =
   for _ = 1 to max 1 (iters / 10) do f () done;
-  (* warm code + caches *)
   Gc.full_major ();
   let a0 = Gc.allocated_bytes () in
   let t0 = Unix.gettimeofday () in
@@ -29,8 +20,6 @@ let bench name ~iters (f : unit -> unit) =
 
 let keep x = ignore (Sys.opaque_identity x)
 let section s = Printf.printf "\n%s\n%!" s
-
-(* ── fixtures ─────────────────────────────────────────────────────────────── *)
 
 let raw_small = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
 
@@ -99,17 +88,25 @@ let h_battery =
   |> Paw.get "/route/1" (fun c -> Paw.text "ok" c)
   |> Paw.Endpoint.handler
 
-(* ── the suite ────────────────────────────────────────────────────────────── *)
-
 let () =
-  Printf.printf "paw micro-benchmarks  (ns/op = latency, B/op = GC pressure)\n%!";
-
   section "request parsing";
   (* the FULL call (timeout + scratch array) — a partial application would silently bench a closure *)
   let out = Paw.Parts.Http_parse.make_out () in
   let read raw () = keep (Paw.Parts.Request_head.read ~patience:Paw.Parts.Patience.none (Eio.Buf_read.of_string raw) out) in
   bench "parse: minimal GET (1 header)" ~iters:1_000_000 (read raw_small);
   bench "parse: realistic GET (9 headers + query)" ~iters:1_000_000 (read raw_real);
+
+  section "headers of HTTP/2";
+  let module Hpack = Paw.Parts.Hpack in
+  let headers = [ (":status", "200"); ("content-type", "text/html; charset=utf-8"); ("content-length", "5120"); ("etag", "W/\"21bff77952068b2a\""); ("vary", "Accept-Encoding"); ("date", "Fri, 25 Dec 2026 10:40:05 GMT") ] in
+  let ours = Hpack.table () and theirs = Hpack.table () and block = Buffer.create 100 in
+  let put () = Buffer.clear block; List.iter (fun (name, value) -> Hpack.put ours block name value) headers in
+  put ();
+  ignore (Hpack.read theirs ~at_most:10_000 (Buffer.contents block));
+  put ();
+  let again = Buffer.contents block in
+  bench "write: 6 headers of an answer" ~iters:1_000_000 put;
+  bench "read: the same" ~iters:1_000_000 (fun () -> keep (Hpack.read theirs ~at_most:10_000 again));
 
   section "routing";
   bench "host route_all (exact, 3 endpoints)" ~iters:2_000_000 (fun () -> keep (Paw.Host_router.route_all router ~host:"api.example.com"));

@@ -28,7 +28,7 @@ async fn main() -> std::io::Result<()> {
             .route("/json", web::get().to(json))
             .route("/user/{id}", web::get().to(user))
     })
-    .bind(("127.0.0.1", port))?
+    .bind_auto_h2c(("127.0.0.1", port))?
     .run()
     .await
 }

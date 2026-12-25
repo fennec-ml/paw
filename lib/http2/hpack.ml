@@ -14,7 +14,7 @@ let static =
     ("vary", ""); ("via", ""); ("www-authenticate", "");
   |]
 
-(* ---- letters of different lengths ---- *)
+(* letters of different lengths *)
 
 (* The bits that each byte takes. The codes follow from that: they are given in order, the short ones first. *)
 let lengths =
@@ -111,8 +111,6 @@ let put_packed out text =
   String.iter byte text;
   if !many > 0 then Buffer.add_char out (Char.unsafe_chr (((!bits lsl (8 - !many)) lor (0xff lsr !many)) land 0xff))
 
-(* ---- the table that grows ---- *)
-
 (* The newest stands first, and the oldest goes when there is no more room. An entry counts for 32 bytes more than its letters, so there
    are never more than 128 of them. *)
 let usual = 4096
@@ -153,8 +151,6 @@ let entry t i =
     if i >= t.many then raise Wrong;
     nth t i
   end
-
-(* ---- to read ---- *)
 
 let read t ~at_most text =
   let n = String.length text and at = ref 0 in
@@ -201,18 +197,24 @@ let read t ~at_most text =
   in
   go [] 0 ~begins:true
 
-(* ---- to write ---- *)
+type habit = Stays | Changes | Secret
 
-let named =
-  let named = Hashtbl.create 100 in
-  Array.iteri (fun i (name, _) -> if not (Hashtbl.mem named name) then Hashtbl.replace named name (i + 1)) static;
-  named
+(* What is another one each time would only push the others out of the table, and what is a secret stands in none, where its length
+   could be guessed at. *)
+let habits =
+  let changes = [ "content-length"; "content-range"; "date"; "etag"; "last-modified"; "location"; "age"; "x-request-id"; "x-response-time" ] in
+  let secrets = [ "set-cookie"; "cookie"; "authorization"; "proxy-authorization" ] in
+  List.map (fun name -> (name, Changes)) changes @ List.map (fun name -> (name, Secret)) secrets
 
-(* What is another one each time would only push the others out. *)
-let changes = [ "content-length"; "content-range"; "date"; "etag"; "last-modified"; "location"; "age"; "x-request-id"; "x-response-time" ]
+(* of each name that is known, where it stands first, or 0 *)
+let names =
+  let names = Hashtbl.create 200 in
+  let habit name = Option.value (List.assoc_opt name habits) ~default:Stays in
+  Array.iteri (fun i (name, _) -> if not (Hashtbl.mem names name) then Hashtbl.replace names name (i + 1, habit name)) static;
+  List.iter (fun (name, habit) -> if not (Hashtbl.mem names name) then Hashtbl.replace names name (0, habit)) habits;
+  names
 
-(* and what is a secret stands in no table, where its length could be guessed at *)
-let is_secret = function "set-cookie" | "cookie" | "authorization" | "proxy-authorization" -> true | _ -> false
+let unknown = (0, Stays)
 
 let put_number out ~first ~bits number =
   let full = (1 lsl bits) - 1 in
@@ -232,27 +234,33 @@ let put_letters out text =
   if packed < n then begin put_number out ~first:0x80 ~bits:7 packed; put_packed out text end
   else begin put_number out ~first:0 ~bits:7 n; Buffer.add_string out text end
 
+let rec in_static name value i =
+  if i > Array.length static then 0
+  else
+    let n, v = Array.unsafe_get static (i - 1) in
+    if not (String.equal n name) then 0 else if String.equal v value then i else in_static name value (i + 1)
+
+let rec in_table t name value i =
+  if i = t.many then 0
+  else
+    let n, v = nth t i in
+    if String.equal v value && String.equal n name then Array.length static + 1 + i else in_table t name value (i + 1)
+
 (* [name] is in small letters *)
 let put t out name value =
-  let first = Option.value (Hashtbl.find_opt named name) ~default:0 in
-  let rec in_static i = if i > Array.length static || fst static.(i - 1) <> name then 0 else if String.equal (snd static.(i - 1)) value then i else in_static (i + 1) in
-  let rec in_table i =
-    if i = t.many then 0
-    else match nth t i with n, v when String.equal v value && String.equal n name -> Array.length static + 1 + i | _ -> in_table (i + 1)
-  in
-  match if first = 0 then 0 else in_static first with
-  | 0 -> (
-    let kind = if is_secret name then `Secret else if List.mem name changes || String.length value > 1024 then `Changes else `Stays in
-    match if kind = `Stays then in_table 0 else 0 with
-    | 0 ->
-      (match kind with
-       | `Stays -> put_number out ~first:0x40 ~bits:6 first; add t (name, value)
-       | `Changes -> put_number out ~first:0 ~bits:4 first
-       | `Secret -> put_number out ~first:0x10 ~bits:4 first);
-      if first = 0 then put_letters out name;
-      put_letters out value
-    | index -> put_number out ~first:0x80 ~bits:7 index)
-  | index -> put_number out ~first:0x80 ~bits:7 index
+  let first, habit = match Hashtbl.find names name with known -> known | exception Not_found -> unknown in
+  let habit = if habit = Stays && String.length value > 1024 then Changes else habit in
+  let index = if first = 0 then 0 else in_static name value first in
+  let index = if index = 0 && habit = Stays then in_table t name value 0 else index in
+  if index > 0 then put_number out ~first:0x80 ~bits:7 index
+  else begin
+    (match habit with
+     | Stays -> put_number out ~first:0x40 ~bits:6 first; add t (name, value)
+     | Changes -> put_number out ~first:0 ~bits:4 first
+     | Secret -> put_number out ~first:0x10 ~bits:4 first);
+    if first = 0 then put_letters out name;
+    put_letters out value
+  end
 
 let put_room t out room =
   let room = min room usual in

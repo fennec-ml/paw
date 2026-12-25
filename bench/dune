@@ -1,6 +1,4 @@
-; paw micro-benchmark suite — the per-request hot path, measured apples-to-apples.
-; Not a test: run it on demand with `dune exec examples/paw_bench/bench.exe`.
-; Links paw + the stdlib timing/GC primitives (unix) and eio (for Buf_read).
+; Not a test: it is run by hand, see README.md.
 (executable
  (name bench)
  (libraries paw eio unix))
