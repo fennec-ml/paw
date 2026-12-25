@@ -78,7 +78,7 @@ let router_single = match Paw.Host_router.build [ ("web", [ "*" ], ()) ] with Ok
 let full_request handler req () =
   let c = Paw.run_conn handler req in
   let resp = match Paw.Conn.resp c with Some r -> r | None -> H.text ~status:404 "" in
-  keep (Paw.Responder.finalize ~now:1_700_000_000.0 ~req resp)
+  keep (Paw.Parts.Responder.finalize ~now:1_700_000_000.0 ~req resp)
 
 (* a realistic always-on production battery on a single route, vs the bare endpoint — the delta is
    exactly what the prebuilt paws add per request. The request flows THROUGH all of them: the guards
@@ -106,12 +106,10 @@ let () =
 
   section "request parsing";
   (* the FULL call (timeout + scratch array) — a partial application would silently bench a closure *)
-  let out = Paw.Http_parse.make_out () in
-  let no_continue () = () in
-  bench "parse: minimal GET (1 header)" ~iters:1_000_000 (fun () ->
-      keep (Paw.Server.read_request ~continue:no_continue ~timeout:Eio.Time.Timeout.none (Eio.Buf_read.of_string raw_small) out));
-  bench "parse: realistic GET (9 headers + query)" ~iters:1_000_000 (fun () ->
-      keep (Paw.Server.read_request ~continue:no_continue ~timeout:Eio.Time.Timeout.none (Eio.Buf_read.of_string raw_real) out));
+  let out = Paw.Parts.Http_parse.make_out () in
+  let read raw () = keep (Paw.Parts.Request_head.read ~patience:Paw.Parts.Patience.none (Eio.Buf_read.of_string raw) out) in
+  bench "parse: minimal GET (1 header)" ~iters:1_000_000 (read raw_small);
+  bench "parse: realistic GET (9 headers + query)" ~iters:1_000_000 (read raw_real);
 
   section "routing";
   bench "host route_all (exact, 3 endpoints)" ~iters:2_000_000 (fun () -> keep (Paw.Host_router.route_all router ~host:"api.example.com"));
@@ -121,8 +119,8 @@ let () =
   bench "route dispatch (50 routes, hit last)" ~iters:500_000 (fun () -> keep (Paw.run_conn h50 req_last50));
 
   section "response finalization (ETag/compress/Date/Content-Length)";
-  bench "finalize: 200B text" ~iters:500_000 (fun () -> keep (Paw.Responder.finalize ~now:1_700_000_000.0 ~req:req_get resp_small));
-  bench "finalize: 8KB html (gzip)" ~iters:100_000 (fun () -> keep (Paw.Responder.finalize ~now:1_700_000_000.0 ~req:req_get resp_html));
+  bench "finalize: 200B text" ~iters:500_000 (fun () -> keep (Paw.Parts.Responder.finalize ~now:1_700_000_000.0 ~req:req_get resp_small));
+  bench "finalize: 8KB html (gzip)" ~iters:100_000 (fun () -> keep (Paw.Parts.Responder.finalize ~now:1_700_000_000.0 ~req:req_get resp_html));
 
   section "end to end (route + handler + finalize, no socket)";
   bench "full request: 1 route, small body" ~iters:500_000 (full_request h1 req_root);

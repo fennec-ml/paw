@@ -1,0 +1,26 @@
+(** What stands before the body of a request of HTTP/1: the line with the method, the target and the version, and the headers.
+
+    {[
+      let out = Http_parse.make_out () in
+      match Request_head.read ~patience input out with
+      | Head head -> answer (Request_head.to_request ~scheme:"http" ~remote_ip:None head)
+      | End -> ()
+      | Refused (status, why) -> refuse status why
+    ]} *)
+
+type t = { meth : string; target : string; version : string; headers : Headers.t }
+
+type outcome =
+  | Head of t
+  | End  (** nothing more comes, or nothing has come for as long as a client is waited for *)
+  | Refused of int * string  (** with this status, and why *)
+
+(** Reads the next one. It may take as long as [patience] to begin, and as long once more to come to its end. What is there already
+    arms no timer. The array is from {!Http_parse.make_out}, and can be used for the next one again. *)
+val read : patience:Patience.t -> Eio.Buf_read.t -> int array -> outcome
+
+(** The client wants to send another request behind this one. *)
+val goes_on : t -> bool
+
+(** As the app sees it, without its body. *)
+val to_request : scheme:string -> remote_ip:string option -> t -> Http.request

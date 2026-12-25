@@ -11,6 +11,9 @@
 (** An answer that is in memory, as {!Responder.finalize} leaves it. It stands in the buffer then, and goes out with a flush. *)
 val whole : Eio.Buf_write.t -> Http.response -> keep_alive:bool -> unit
 
+(** That the connection speaks another protocol from now on. It is flushed. *)
+val switch_protocols : Eio.Buf_write.t -> Http.response -> unit
+
 (** How a stream has ended. *)
 type ended =
   | Whole  (** the next answer can follow on the same connection *)

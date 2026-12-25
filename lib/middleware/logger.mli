@@ -18,7 +18,7 @@ type format =
   | Pretty   (** aligned, colourised columns for a human at a TTY (the dev default) *)
   | Json     (** NDJSON — one object per line, for a log shipper (the prod default) *)
   | Logfmt   (** [key=value] pairs; values with spaces are quoted *)
-  | Apache   (** the combined access-log line; fields not carried render as ["-"] *)
+  | Apache   (** the combined access-log line *)
   | Own of (Access.t -> string)  (** a line of your own *)
 
 (** Build the logger paw. It installs a per-request access-log sink on the conn; the server calls it

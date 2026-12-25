@@ -25,7 +25,7 @@ type format =
   | Pretty   (* aligned + colourised, for a human at a TTY *)
   | Json     (* NDJSON, one object per line, for a log shipper (the prod default) *)
   | Logfmt   (* key=value pairs, space-separated; values with spaces quoted *)
-  | Apache   (* the combined access-log line; fields we don't carry render as "-" *)
+  | Apache   (* the combined access-log line *)
   | Own of (Access.t -> string)
 
 (* ── human helpers (pretty) ──────────────────────────────────────────────────────────────────── *)
@@ -100,21 +100,33 @@ let render_logfmt (a : Access.t) : string =
   in
   String.concat " " parts
 
-(* APACHE combined log: '<ip> - - [<ts>] "<method> <path> <version>" <status> <bytes> "<referer>" "<ua>"'.
-   We don't carry the referer / user-agent in the event, so they render as "-" (documented). The
-   "remote logname" + "remote user" identd fields are always "-" (we don't do identd / HTTP auth user
-   capture). The timestamp uses the Common Log Format: [dd/Mon/yyyy:HH:MM:SS +0000] (always UTC). *)
+(* The combined format of Apache: who, when, what, how it went, and the referer and program as the client says. Who asks for a name and
+   a user is not known, so that is "-". The time is that of UTC. *)
 let clf_month = [| "Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug"; "Sep"; "Oct"; "Nov"; "Dec" |]
 
 let clf_time (ts : float) : string =
   let tm = Unix.gmtime ts in
   Printf.sprintf "%02d/%s/%04d:%02d:%02d:%02d +0000" tm.Unix.tm_mday clf_month.(tm.Unix.tm_mon) (tm.Unix.tm_year + 1900) tm.Unix.tm_hour tm.Unix.tm_min tm.Unix.tm_sec
 
+(* what somebody else has written stays between its quotes, as Apache does it *)
+let quoted text =
+  let b = Buffer.create (String.length text + 2) in
+  Buffer.add_char b '"';
+  String.iter
+    (function
+      | ('"' | '\\') as c -> Buffer.add_char b '\\'; Buffer.add_char b c
+      | c when c < ' ' || c = '\127' -> Printf.bprintf b "\\x%02x" (Char.code c)
+      | c -> Buffer.add_char b c)
+    text;
+  Buffer.add_char b '"';
+  Buffer.contents b
+
 let render_apache (a : Access.t) : string =
   let ip = Option.value a.Access.ip ~default:"-" in
   (* a 0-byte body is "-" per CLF convention (no body sent) *)
   let size = if a.Access.bytes = 0 then "-" else string_of_int a.Access.bytes in
-  Printf.sprintf {|%s - - [%s] "%s %s %s" %d %s "-" "-"|} ip (clf_time a.Access.ts) a.Access.meth a.Access.path a.Access.version a.Access.status size
+  Printf.sprintf {|%s - - [%s] "%s %s %s" %d %s %s %s|} ip (clf_time a.Access.ts) a.Access.meth a.Access.path a.Access.version a.Access.status size
+    (quoted (Option.value a.referer ~default:"-")) (quoted (Option.value a.user_agent ~default:"-"))
 
 (* render an event to a single line (NO trailing newline) for the given format. [color] only affects
    Pretty. *)

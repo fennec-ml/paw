@@ -38,6 +38,15 @@ let parse_entry (name, raws, ep) =
   in
   match !errs with [] -> Ok { name; patterns; ep } | es -> Error es
 
+(* Overlap is first-class: several endpoints may share a pattern, even "*". They are tried most specific first, and in the order of
+   declaration among equals. *)
+let of_entries entries =
+  let patterns = List.concat_map (fun e -> List.filter_map (fun p -> if p = P.Any then None else Some (p, e.ep)) e.patterns) entries in
+  { trie = Host_trie.build patterns; default = List.filter_map (fun e -> if List.mem P.Any e.patterns then Some e.ep else None) entries; entries;
+    has_specific = patterns <> [] }
+
+let map f t = of_entries (List.map (fun e -> { e with ep = f e.ep }) t.entries)
+
 let build (inputs : (string * string list * 'ep) list) : ('ep t, error list) result =
   let errs = ref [] in
   let entries =
@@ -54,14 +63,7 @@ let build (inputs : (string * string list * 'ep) list) : ('ep t, error list) res
     entries;
   match List.rev !errs with
   | _ :: _ as all_errs -> Error all_errs
-  | [] ->
-    (* Overlap is first-class: several endpoints may share a pattern (even "*"). They're tried in
-       declaration order, most-specific tier first (see {!route_all}). build only guarantees names
-       are clean/unique and patterns parse — NOT that patterns are disjoint. *)
-    let all_patterns = List.concat_map (fun e -> List.filter_map (fun p -> if p = P.Any then None else Some (p, e.ep)) e.patterns) entries in
-    let trie = Host_trie.build all_patterns in
-    let default = List.filter_map (fun e -> if List.mem P.Any e.patterns then Some e.ep else None) entries in
-    Ok { trie; default; entries; has_specific = all_patterns <> [] }
+  | [] -> Ok (of_entries entries)
 
 (* Every endpoint that answers [host], most-specific-first, with the catch-all(s) appended last —
    the exact order the server tries them: it runs each on a fresh conn and the first to ANSWER

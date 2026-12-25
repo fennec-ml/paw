@@ -23,6 +23,12 @@ let head w ~status ~headers ~keep_alive =
   List.iter (fun (k, v) -> put_header w k v) headers;
   put w "connection: "; put w (if keep_alive then "keep-alive" else "close"); put w "\r\n\r\n"
 
+let switch_protocols w (resp : Http.response) =
+  put w "HTTP/1.1 101 Switching Protocols\r\n";
+  List.iter (fun (k, v) -> put_header w k v) resp.headers;
+  put w "\r\n";
+  Eio.Buf_write.flush w
+
 let whole (w : Eio.Buf_write.t) (resp : Http.response) ~keep_alive =
   let has_body = Http.has_body resp.status in
   (* Responder has said how long it is; what does not come from there, as a 400, has not *)

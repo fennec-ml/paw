@@ -39,3 +39,18 @@ let put (h : t) (name : string) (value : string) : t = (name, value) :: delete h
 
 (* append a binding, keeping any existing one (for repeatable fields) *)
 let add (h : t) (name : string) (value : string) : t = h @ [ (name, value) ]
+
+(* [text] has [token] between its commas. Parameters behind a semicolon count as part of it. *)
+let lists text token =
+  let n = String.length text and m = String.length token in
+  let blank i = text.[i] = ' ' || text.[i] = '\t' in
+  let rec same i k = k = m || (Char.lowercase_ascii (String.unsafe_get text (i + k)) = String.unsafe_get token k && same i (k + 1)) in
+  let rec ends i = i = n || text.[i] = ',' || (blank i && ends (i + 1)) in
+  let rec next i = if i >= n then false else if text.[i] = ',' then from (i + 1) else next (i + 1)
+  and from i = if i < n && blank i then from (i + 1) else (i + m <= n && same i 0 && ends (i + m)) || next i in
+  from 0
+
+let rec has_token h name token =
+  match h with
+  | [] -> false
+  | (k, v) :: rest -> (ci_equal k name && lists v token) || has_token rest name token

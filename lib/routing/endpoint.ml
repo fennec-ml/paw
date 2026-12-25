@@ -21,7 +21,7 @@ module H = Http
 type route_info = { meth : H.meth; path : string; doc : string }
 
 (* a route's [describe] builds its handler from the endpoint's whole route list, once, at compile *)
-type described = { route : Route_table.route; doc : string; describe : (route_info list -> Pipeline.t) option }
+type described = { route : Route_table.route; doc : string; describe : (route_info list -> Pipeline.t) option; body : Body.policy option }
 
 type item = Mw of Pipeline.t | Route of described
 
@@ -30,9 +30,10 @@ type t = {
   hosts : string list;
   items : item list; (* always-phase, declaration order *)
   matched : Pipeline.t list; (* matched-phase: runs between a route that matches and its handler *)
+  max_body : int option; (* of the routes that say nothing about it themselves *)
 }
 
-let make ~name ?(hosts = [ "*" ]) () : t = { name; hosts; items = []; matched = [] }
+let make ~name ?(hosts = [ "*" ]) () : t = { name; hosts; items = []; matched = []; max_body = None }
 
 (* ---- always-phase (runs on every request) ---- *)
 
@@ -41,13 +42,13 @@ let pipe (paws : Pipeline.t list) (t : t) : t = List.fold_left (Fun.flip use) t 
 let prepend (p : Pipeline.t) (t : t) : t = { t with items = Mw p :: t.items }
 
 (* a described route — recorded, not wrapped — so {!handler} can compile a run of them into a table *)
-let route ?(doc = "") ?describe meth path (h : Pipeline.t) (t : t) : t =
-  { t with items = t.items @ [ Route { route = { Route_table.meth; path; handler = h }; doc; describe } ] }
+let route ?(doc = "") ?describe ?body meth path (h : Pipeline.t) (t : t) : t =
+  { t with items = t.items @ [ Route { route = { Route_table.meth; path; handler = h }; doc; describe; body } ] }
 let get ?doc path h t = route ?doc H.GET path h t
-let post ?doc path h t = route ?doc H.POST path h t
-let put ?doc path h t = route ?doc H.PUT path h t
-let delete ?doc path h t = route ?doc H.DELETE path h t
-let patch ?doc path h t = route ?doc H.PATCH path h t
+let post ?doc ?body path h t = route ?doc ?body H.POST path h t
+let put ?doc ?body path h t = route ?doc ?body H.PUT path h t
+let delete ?doc ?body path h t = route ?doc ?body H.DELETE path h t
+let patch ?doc ?body path h t = route ?doc ?body H.PATCH path h t
 
 let routes_of items =
   List.filter_map (function Route r -> Some { meth = r.route.Route_table.meth; path = r.route.path; doc = r.doc } | Mw _ -> None) items
@@ -63,7 +64,7 @@ let describe ?(doc = "this description") path (f : route_info list -> Pipeline.t
    verbs. Pair with Session + Csrf paws for flash + token. *)
 (* a form handler renders too (its view reads the cart / user the same way a page does), so it runs
    with the conn as the ambient {!Conn.current} *)
-let form path h t = let h c = Conn.with_current c (fun () -> h c) in t |> get path h |> post path h
+let form ?body path h t = let h c = Conn.with_current c (fun () -> h c) in t |> get path h |> post ?body path h
 
 type page = unit -> [ `Html of int * string | `Json of int * string | `Text of int * string ]
 
@@ -138,6 +139,21 @@ let allowed_methods (t : t) ~(path : string) : H.meth list =
       | Mw _ -> None)
     t.items
   |> List.sort_uniq compare
+
+let max_body n t = { t with max_body = Some n }
+
+(* what the route says that would match, a fixed path before one with parameters as in {!Route_table} *)
+let body (t : t) : H.meth -> string -> Body.policy option =
+  let otherwise = Option.map (fun n -> `Whole n) t.max_body in
+  let routes = List.filter_map (function Route r -> Some (Paw_pattern.of_string r.route.Route_table.path, r) | Mw _ -> None) t.items in
+  if List.for_all (fun (_, r) -> r.body = None) routes then fun _ _ -> otherwise
+  else
+    let fixed, others = List.partition (fun (pattern, _) -> Option.is_some (Paw_pattern.path pattern)) routes in
+    let routes = fixed @ others in
+    fun meth path ->
+      let names = Paw_path.split path in
+      let is_it (pattern, r) = Route_match.meth_matches r.route.Route_table.meth meth && Option.is_some (Paw_pattern.read pattern names) in
+      match List.find_opt is_it routes with Some (_, { body = Some _ as body; _ }) -> body | _ -> otherwise
 
 let name (t : t) : string = t.name
 let hosts (t : t) : string list = t.hosts

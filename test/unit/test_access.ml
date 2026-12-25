@@ -3,7 +3,7 @@ open Access
 
 let sample =
   { ts = 1_700_000_000.0; meth = "GET"; path = "/users/42"; status = 200; dur_us = 1402; bytes = 2150;
-    ip = Some "203.0.113.7"; req_id = Some "ab12-7"; error = None; version = "HTTP/1.1"; host = "example.com" }
+    ip = Some "203.0.113.7"; req_id = Some "ab12-7"; error = None; version = "HTTP/1.1"; host = "example.com"; referer = Some "https://example.org/a"; user_agent = Some "Rabbit/1.0 \"x\"" }
 
 let%test "the disk is asked about a source file once" =
   let asked = ref [] in

@@ -36,8 +36,9 @@ type stream =
 
 (** {1 Construction & server-facing consumption} *)
 
-(** A fresh conn for a request (the server calls this; tests may too). *)
-val make : Http.request -> t
+(** A fresh conn for a request (the server calls this; tests may too).
+    @param body to read it from, for a route that takes it as it comes: that of the request is empty then *)
+val make : ?body:Body.source -> Http.request -> t
 
 (** The request. *)
 val req : t -> Http.request
@@ -48,6 +49,9 @@ val resp : t -> Http.response option
 (** The status + headers with an empty body — for running before_send over a streamed or
     headers-only response. *)
 val resp_skeleton : t -> Http.response
+
+(** The headers that were set so far. *)
+val resp_headers : t -> Headers.t
 
 (** The pending websocket-upgrade setup, if a paw requested one. *)
 val upgrade_handler : t -> (Ws_channel.t -> unit) option
@@ -63,6 +67,9 @@ val apply_before_send : t -> Http.response -> Http.response
 val answered : t -> bool
 
 (** {1 Request readers} *)
+
+(** The body, to be read once. For a route with [~body:(`Stream n)] it is still on its way: see {!Body}. *)
+val body : t -> Body.source
 
 (** The path of the address, without the query. It has one form, however a client writes it: no empty names, no ["."] and
     [".."], no slash at the end, nothing escaped that need not be. So [//admin/./users/%35/] is ["/admin/users/5"] here, and

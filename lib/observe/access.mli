@@ -22,6 +22,8 @@ type t = {
   error : string option;  (** a short message when the request failed through the error funnel *)
   version : string;       (** the HTTP version ("HTTP/1.1") *)
   host : string;          (** the normalized Host header ("" when absent) *)
+  referer : string option;    (** where the client says that it came from *)
+  user_agent : string option; (** what the client says that it is *)
 }
 
 (** {1 The one request timer}
@@ -47,6 +49,8 @@ val make :
   ?error:string option ->
   ?version:string ->
   ?host:string ->
+  ?referer:string option ->
+  ?user_agent:string option ->
   meth:string ->
   path:string ->
   status:int ->

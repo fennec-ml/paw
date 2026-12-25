@@ -18,7 +18,9 @@ let fold s =
 
 (* a request Host: like {!fold}, but also strips a ":port" suffix *)
 let normalize (host : string) : string =
-  let h = match String.index_opt host ':' with Some i -> String.sub host 0 i | None -> host in
+  (* an address of IPv6 has colons of its own, and stands in brackets for that *)
+  let from = match String.rindex_opt host ']' with Some i -> i | None -> 0 in
+  let h = match String.index_from_opt host from ':' with Some i -> String.sub host 0 i | None -> host in
   fold h
 
 (* drop a single trailing FQDN "." (only when something remains before it) *)

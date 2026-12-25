@@ -36,6 +36,8 @@ type t = {
                             (a handler exception / timeout); [None] on a normal response. *)
   version : string;      (* the HTTP version ("HTTP/1.1") — cheap to carry, used by the Apache line *)
   host : string;         (* the normalized Host header ("" when absent) — for a per-vhost log feed *)
+  referer : string option;    (* where the client came from, as it says itself *)
+  user_agent : string option; (* and what it is *)
 }
 
 (* ── the one request timer ────────────────────────────────────────────────────────────────────
@@ -63,9 +65,9 @@ let elapsed_us ~(start : float) : int =
    [make] builds the event from the request facts + the measured outcome. The server is the
    intended caller (it alone knows the post-finalize status/bytes); the optional fields default to
    absent so a test or a non-HTTP caller can build a minimal event. *)
-let make ?(ip = None) ?(req_id = None) ?(error = None) ?(version = "HTTP/1.1") ?(host = "") ~meth
+let make ?(ip = None) ?(req_id = None) ?(error = None) ?(version = "HTTP/1.1") ?(host = "") ?(referer = None) ?(user_agent = None) ~meth
     ~path ~status ~dur_us ~bytes () : t =
-  { ts = now (); meth; path; status; dur_us; bytes; ip; req_id; error; version; host }
+  { ts = now (); meth; path; status; dur_us; bytes; ip; req_id; error; version; host; referer; user_agent }
 
 module Names = Map.Make (String)
 
@@ -151,6 +153,8 @@ let to_compact_json (a : t) : string =
   (match a.req_id with Some id -> Buffer.add_char b ','; Buffer.add_string b (kv_str "req_id" id) | None -> ());
   Buffer.add_char b ','; Buffer.add_string b (kv_str "version" a.version);
   Buffer.add_char b ','; Buffer.add_string b (kv_str "host" a.host);
+  (match a.referer with Some r -> Buffer.add_char b ','; Buffer.add_string b (kv_str "referer" r) | None -> ());
+  (match a.user_agent with Some u -> Buffer.add_char b ','; Buffer.add_string b (kv_str "user_agent" u) | None -> ());
   (match a.error with Some e -> Buffer.add_char b ','; Buffer.add_string b (kv_str "error" e) | None -> ());
   Buffer.add_char b '}';
   Buffer.contents b
@@ -231,5 +235,7 @@ let of_compact_json (s : string) : t option =
         error = find_str s "error";
         version = Option.value (find_str s "version") ~default:"HTTP/1.1";
         host = Option.value (find_str s "host") ~default:"";
+        referer = find_str s "referer";
+        user_agent = find_str s "user_agent";
       }
   | _ -> None

@@ -3,7 +3,7 @@ open Logger
 
 let sample : Access.t =
   { Access.ts = 1_700_000_000.0; meth = "GET"; path = "/users/42"; status = 200; dur_us = 1402;
-    bytes = 2150; ip = Some "203.0.113.7"; req_id = Some "ab12-7"; error = None; version = "HTTP/1.1"; host = "example.com" }
+    bytes = 2150; ip = Some "203.0.113.7"; req_id = Some "ab12-7"; error = None; version = "HTTP/1.1"; host = "example.com"; referer = Some "https://example.org/a"; user_agent = Some "Rabbit/1.0 \"x\"" }
 
 let err_sample : Access.t =
   { sample with Access.status = 500; dur_us = 980; bytes = 21; error = Some "Failure(\"boom\")"; req_id = None }
@@ -46,7 +46,7 @@ let%test "pretty: a custom sink is never colourised" =
   not (Hunt_unit.contains (Buffer.contents buf) "\027[")
 
 let%test "json: exact line (success)" =
-  render Json sample = {|{"ts":1700000000.000000,"method":"GET","path":"/users/42","status":200,"dur_us":1402,"bytes":2150,"ip":"203.0.113.7","req_id":"ab12-7","version":"HTTP/1.1","host":"example.com"}|}
+  render Json sample = {|{"ts":1700000000.000000,"method":"GET","path":"/users/42","status":200,"dur_us":1402,"bytes":2150,"ip":"203.0.113.7","req_id":"ab12-7","version":"HTTP/1.1","host":"example.com","referer":"https://example.org/a","user_agent":"Rabbit/1.0 \"x\""}|}
 
 let%test "json: an error event carries the error, omits absent req_id" =
   let j = render Json err_sample in
@@ -62,10 +62,10 @@ let%test "logfmt: a value with a space is quoted" =
   Hunt_unit.contains (render Logfmt a) {|error="kaboom now"|}
 
 let%test "apache: exact combined line (success)" =
-  render Apache sample = {|203.0.113.7 - - [14/Nov/2023:22:13:20 +0000] "GET /users/42 HTTP/1.1" 200 2150 "-" "-"|}
+  render Apache sample = {|203.0.113.7 - - [14/Nov/2023:22:13:20 +0000] "GET /users/42 HTTP/1.1" 200 2150 "https://example.org/a" "Rabbit/1.0 \"x\""|}
 
 let%test "apache: absent ip and zero body render as dashes" =
-  let a = { sample with Access.ip = None; bytes = 0 } in
+  let a = { sample with Access.ip = None; referer = None; user_agent = None; bytes = 0 } in
   render Apache a = {|- - - [14/Nov/2023:22:13:20 +0000] "GET /users/42 HTTP/1.1" 200 - "-" "-"|}
 
 let%test "a line of the app's own" = render (Own (fun a -> a.path ^ "!")) sample = "/users/42!"

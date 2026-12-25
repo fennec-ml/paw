@@ -34,3 +34,8 @@ val put : t -> string -> string -> t
 
 (** Append a binding, keeping existing ones (for repeatable fields). *)
 val add : t -> string -> string -> t
+
+(** Whether a header that is a list, such as [Connection] or [Upgrade], has this token in one of its lines. The token is in small
+    letters, and those of the header may be either.
+    {[ let () = assert (Headers.has_token [ ("Connection", "keep-alive, Upgrade") ] "connection" "upgrade") ]} *)
+val has_token : t -> string -> string -> bool

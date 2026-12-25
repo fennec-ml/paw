@@ -18,7 +18,7 @@ let () =
     (* its own certificate is one that nobody trusts *)
     let authenticator ?ip:_ ~host:_ _ = Ok None in
     match
-      Paw.Acme_client.obtain ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env) ~authenticator ~directory ~account_key:(X509.Private_key.generate ~bits:2048 `RSA)
+      Paw.Parts.Acme_client.obtain ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env) ~authenticator ~directory ~account_key:(X509.Private_key.generate ~bits:2048 `RSA)
         ~email:"test@example.com" ~show:(( := ) shown) name
     with
     | Ok pem ->

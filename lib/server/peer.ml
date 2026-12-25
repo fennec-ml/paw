@@ -65,6 +65,20 @@ let as_flow : (t, [ Eio.Flow.two_way_ty | Eio.Resource.close_ty ]) Eio.Resource.
 
 let flow t = Eio.Resource.T (t, as_flow)
 
+(* seconds: for all of it, and while nothing comes *)
+let farewell = 5.
+let silence = 1.
+
+let linger t flow ~clock ~(patience : Patience.t) =
+  let nowhere = Cstruct.create large in
+  let next () = Eio.Time.with_timeout_exn clock (min silence patience.seconds) (fun () -> Counted.single_read t nowhere) in
+  let take () =
+    Eio.Flow.shutdown flow `Send; (* with TLS this says only that no more comes *)
+    (try Eio.Flow.shutdown t.socket `Send with Eio.Io _ -> ());
+    while next () > 0 do () done
+  in
+  try Eio.Time.with_timeout_exn clock farewell take with End_of_file | Eio.Time.Timeout | Eio.Io _ -> ()
+
 let rec beginning t ~whole =
   let so_far = Cstruct.to_string t.ahead in
   if whole so_far then so_far

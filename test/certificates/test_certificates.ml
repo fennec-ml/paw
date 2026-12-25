@@ -154,7 +154,7 @@ let for_whoever_comes world =
 let a_wildcard world =
   let records = world.authority.records in
   let order ?dns name =
-    Paw.Acme_client.obtain ~net:(Eio.Stdenv.net world.env) ~clock:(Eio.Stdenv.clock world.env) ?dns ~directory:(Authority.directory world.authority)
+    Paw.Parts.Acme_client.obtain ~net:(Eio.Stdenv.net world.env) ~clock:(Eio.Stdenv.clock world.env) ?dns ~directory:(Authority.directory world.authority)
       ~account_key:(X509.Private_key.generate ~bits:2048 `RSA) ~show:(fun _ -> check "no proof over HTTP" false) name
   in
   let dns ~name ~value = Hashtbl.replace records name value; fun () -> Hashtbl.remove records name in

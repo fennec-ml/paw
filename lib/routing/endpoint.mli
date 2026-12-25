@@ -44,17 +44,18 @@ val prepend : Pipeline.t -> t -> t
     the route is for — {!routes} lists it, {!describe} serves it. *)
 val get : ?doc:string -> string -> Pipeline.t -> t -> t
 
-(** Route shorthand: add a POST handler for [pattern] to the always-phase pipeline. *)
-val post : ?doc:string -> string -> Pipeline.t -> t -> t
+(** Route shorthand: add a POST handler for [pattern] to the always-phase pipeline. [?body] says how large a body may be here, and
+    whether the handler gets it whole or reads it as it comes; without it {!max_body} counts. *)
+val post : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
 
 (** Route shorthand: add a PUT handler for [pattern] to the always-phase pipeline. *)
-val put : ?doc:string -> string -> Pipeline.t -> t -> t
+val put : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
 
 (** Route shorthand: add a DELETE handler for [pattern] to the always-phase pipeline. *)
-val delete : ?doc:string -> string -> Pipeline.t -> t -> t
+val delete : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
 
 (** Route shorthand: add a PATCH handler for [pattern] to the always-phase pipeline. *)
-val patch : ?doc:string -> string -> Pipeline.t -> t -> t
+val patch : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
 
 (** A declared route: its method, its pattern, and its [?doc] ([""] when it has none). *)
 type route_info = { meth : Http.meth; path : string; doc : string }
@@ -71,7 +72,7 @@ val describe : ?doc:string -> string -> (route_info list -> Pipeline.t) -> t -> 
 (** Mount a server-rendered FORM handler's [serve] at [pattern] for BOTH GET and POST in one call
     ([serve] dispatches on the method internally). Pair with Session + Csrf paws. The handler runs with
     its conn as {!Conn.current}, so its [view] can read the session / user like a page does. *)
-val form : string -> Pipeline.t -> t -> t
+val form : ?body:Body.policy -> string -> Pipeline.t -> t -> t
 
 (** What a page is once it is rendered: its status and its text. [`Json] and [`Text] are one value of it that the browser asks for by
     itself, and nobody keeps that ([Cache-Control: no-store]). *)
@@ -104,7 +105,14 @@ val use_matched : Pipeline.t -> t -> t
     routes. *)
 val pipe_matched : Pipeline.t list -> t -> t
 
+(** So many bytes a body has at most, for all routes that say nothing about it themselves. Without it the server's own limit counts,
+    which is 8 MB. *)
+val max_body : int -> t -> t
+
 (** {1 Introspection} *)
+
+(** How the body of a request with this method and path is taken, if the endpoint says anything of it. Compile once, as with {!handler}. *)
+val body : t -> Http.meth -> string -> Body.policy option
 
 (** The composed handler paw. Compile-once: contiguous
     runs of routes are compiled into an O(1) {!Route_table}, so call this at serve and reuse the

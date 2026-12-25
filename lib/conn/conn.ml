@@ -41,6 +41,7 @@ type stream =
 
 type t = {
   req : H.request;
+  incoming : Body.source option;                         (* the body, when the route takes it as it comes *)
   started_at : float;                                    (* request start stamp (epoch s), taken
                                                             once at [make] — the ONE request timer
                                                             shared by the logger, metrics, and the
@@ -78,8 +79,8 @@ type t = {
 }
 
 (* a fresh conn for an incoming request *)
-let make (req : H.request) : t =
-  { req; started_at = Access.now (); status = 200; resp_headers = []; resp_body = ""; state = Unset;
+let make ?body (req : H.request) : t =
+  { req; incoming = body; started_at = Access.now (); status = 200; resp_headers = []; resp_body = ""; state = Unset;
     upgrade = None; stream = None; before_send = []; before_send_last = []; assigns = Assigns.empty; query_params = None;
     cookies = None; body_params = None; files = None; meth_override = None; ip_override = None;
     scheme_override = None; path_params = []; guard = None; error = None; access_sink = None }
@@ -100,6 +101,7 @@ let resp (c : t) : H.response option =
    or headers-only response *)
 let resp_skeleton (c : t) : H.response = { H.status = c.status; headers = c.resp_headers; body = "" }
 
+let resp_headers (c : t) = c.resp_headers
 let upgrade_handler (c : t) = c.upgrade
 let stream (c : t) : stream option = c.stream
 
@@ -220,6 +222,8 @@ let body_param (c : t) (k : string) : string option = List.assoc_opt k (body_par
 let files (c : t) : Multipart.part list = ensure_body c; Option.value c.files ~default:[]
 let file (c : t) (name : string) : Multipart.part option =
   List.find_opt (fun (p : Multipart.part) -> p.name = name) (files c)
+
+let body (c : t) : Body.source = match c.incoming with Some source -> source | None -> Body.of_string c.req.H.body
 
 let path_names (c : t) : string list = List.map Paw_path.utf_8 (Paw_path.names (path c))
 

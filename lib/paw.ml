@@ -29,7 +29,7 @@ end
 (* Builds the router of the hosts and runs the server, with an event loop of its own. What cannot work ends it before it listens: two
    handlers for one route, a port that somebody else has, a setting that nobody can understand. For an event loop or a router that is
    there already, there are Host_router.build and Server.run. *)
-let serve ?tls ?acme ?on_error ?(on_listen = fun listening -> Setting.tell "%s" (Server.in_words listening)) endpoints =
+let serve ?tls ?acme ?on_error ?(on_listen = fun listening -> Setting.tell "%s" (Places.in_words listening)) endpoints =
   let refuse why = Setting.tell "%s" why; exit 1 in
   (match List.concat_map Endpoint.conflicts endpoints with [] -> () | several -> refuse (String.concat "\n" several));
   match Host_router.build (List.map (fun e -> (Endpoint.name e, Endpoint.hosts e, e)) endpoints) with
@@ -44,7 +44,7 @@ let serve ?tls ?acme ?on_error ?(on_listen = fun listening -> Setting.tell "%s" 
       | Error (`Port_in_use port) -> refuse (Printf.sprintf "port %d is already in use" port)
       | Error (`Bad_plan why) -> refuse why))
 
-let json_errors = Server.json_on_error
+let json_errors = Request_error.as_json
 
 (* reading takes the connection first, and writing takes it last, so that answers are piped *)
 let param = Conn.param
@@ -56,6 +56,7 @@ let header = Conn.req_header
 let body_param = Conn.body_param
 let file = Conn.file
 let files = Conn.files
+let body = Conn.body
 
 let set_status = Conn.set_status
 let set_header k v c = Conn.set_header c k v
@@ -90,6 +91,7 @@ let put = Endpoint.put
 let delete = Endpoint.delete
 let patch = Endpoint.patch
 let describe = Endpoint.describe
+let max_body = Endpoint.max_body
 let form = Endpoint.form
 let app = Endpoint.app
 
@@ -103,12 +105,11 @@ module Multipart = Multipart
 module Csv = Csv
 module Http_date = Http_date
 module Http_semantics = Http_semantics
-module Http_parse = Http_parse
 module Ws_channel = Ws_channel
+module Body = Body
+module Request_error = Request_error
+module Places = Places
 module Server = Server
-module Responder = Responder
-module Gzip = Gzip
-module Port_plan = Port_plan
 module Listener = Listener
 module Endpoint = Endpoint
 module Host_router = Host_router
@@ -143,14 +144,23 @@ module Set_header = Set_header
 module Status_pages = Status_pages
 module Health = Health
 module Sse = Sse
-module Ws = Ws
 module Websocket = Websocket
 module Tls_termination = Tls_termination
-module Sni = Sni
 module Https = Https
 module Cert_store = Cert_store
 module Acme = Acme
 module Dial = Dial
 module Https_client = Https_client
-module Acme_client = Acme_client
 module Setting = Setting
+
+module Parts = struct
+  module Http_parse = Http_parse
+  module Request_head = Request_head
+  module Patience = Patience
+  module Responder = Responder
+  module Gzip = Gzip
+  module Port_plan = Port_plan
+  module Ws = Ws
+  module Sni = Sni
+  module Acme_client = Acme_client
+end

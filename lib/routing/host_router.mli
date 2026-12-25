@@ -35,6 +35,9 @@ type error =
     once (not just the first) so the developer fixes them in one pass. *)
 val build : (string * string list * 'ep) list -> ('ep t, error list) result
 
+(** The same table with something else for each endpoint, made once for each. *)
+val map : ('a -> 'b) -> 'a t -> 'b t
+
 (** Every endpoint matching the request Host, ordered most-specific-first (exact > longer wildcard
     suffix > catch-all ["*"]) and declaration order within a tier. The list the server walks: it runs
     each endpoint and the first to {e answer} wins; an endpoint that matches no route falls through to

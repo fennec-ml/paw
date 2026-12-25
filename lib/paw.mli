@@ -113,15 +113,15 @@ end
 val serve :
   ?tls:Tls_termination.t ->
   ?acme:Acme.config ->
-  ?on_error:(Server.request_error -> Http.response) ->
-  ?on_listen:(Server.listening -> unit) ->
+  ?on_error:(Request_error.t -> Http.response) ->
+  ?on_listen:(Places.listening -> unit) ->
   Endpoint.t list ->
   unit
 
 (** A ready-made [~on_error] for {!serve} that renders framework errors (404/405/500/503) as
     [{"error":…,"status":…}] JSON instead of plain text — for an API:
     [Paw.serve ~on_error:Paw.json_errors apps]. The plain-text default needs no wiring. *)
-val json_errors : Server.request_error -> Http.response
+val json_errors : Request_error.t -> Http.response
 
 (** {1 The connection} *)
 
@@ -162,6 +162,9 @@ include module type of struct
   let file = Conn.file
   let files = Conn.files
 end
+
+(** The body, to be read once. With [~body:(`Stream n)] at the route it is still on its way: see {!Body}. *)
+val body : Conn.t -> Body.source
 
 (** Set the status code of the response. The answer that follows has it: [c |> Paw.set_status 201 |> Paw.json body]. Alone it
     answers with an empty body. *)
@@ -263,24 +266,27 @@ val pipe_matched : t list -> Endpoint.t -> Endpoint.t
 val get : ?doc:string -> string -> t -> Endpoint.t -> Endpoint.t
 
 (** Route a POST. *)
-val post : ?doc:string -> string -> t -> Endpoint.t -> Endpoint.t
+val post : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
 
 (** Route a PUT. *)
-val put : ?doc:string -> string -> t -> Endpoint.t -> Endpoint.t
+val put : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
 
 (** Route a DELETE. *)
-val delete : ?doc:string -> string -> t -> Endpoint.t -> Endpoint.t
+val delete : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
 
 (** Route a PATCH. *)
-val patch : ?doc:string -> string -> t -> Endpoint.t -> Endpoint.t
+val patch : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
 
 (** [describe "/v1" (fun routes c -> …)] — a GET route answering with the endpoint's own declared
     routes ({!Endpoint.route_info}: method, pattern, [?doc]): a self-documenting API built from the
     table it serves, so the description never drifts from the routes. *)
 val describe : ?doc:string -> string -> (Endpoint.route_info list -> t) -> Endpoint.t -> Endpoint.t
 
+(** So many bytes a body has at most, for all routes of the endpoint that say nothing about it themselves: 8 MB otherwise. *)
+val max_body : int -> Endpoint.t -> Endpoint.t
+
 (** Register GET+POST for [pattern] to one handler (a form: render on GET, accept on POST). *)
-val form : string -> t -> Endpoint.t -> Endpoint.t
+val form : ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
 
 (** Mount a sub-app (an SSR renderer) under [?at] (default ["/"]). [None] says that a target is none of its
     pages, and [Some page] that it is one: [page ()] renders it, after whoever guards the endpoint has let the
@@ -321,26 +327,20 @@ module Http_date = Http_date
 (** Caching, conditional-request, and range semantics (ETag, [If-*], 304/206/416). *)
 module Http_semantics = Http_semantics
 
-(** The zero-copy request-HEAD parser — paw's one hand-crafted C hot path. {!Server.read_request} is
-    its consumer; exposed for the parser benchmark and head-parsing tooling. *)
-module Http_parse = Http_parse
-
 (** {1 The Eio runtime} *)
 
 (** The HTTP/1.1 + WebSocket acceptor. {!Server.run} serves a {!Host_router} over Eio with
     keep-alive, response streaming, per-request deadlines, and optional in-process TLS. *)
 module Server = Server
 
-(** Response finalization — applied to every response by {!Server}, automatically: compress responses
-    (gzip/deflate content-encoding negotiation), strong ETag + 304, [Date], [Content-Length], HEAD.
-    Nothing to configure; exposed for custom drivers. *)
-module Responder = Responder
+(** The body of a request while it comes in. *)
+module Body = Body
 
-(** gzip / deflate (real zlib), for [Content-Encoding] and websocket permessage-deflate. *)
-module Gzip = Gzip
+(** What goes wrong with a request, and the answers to it. *)
+module Request_error = Request_error
 
-(** Deterministic dev port allocation from a base port (gateway + one port per endpoint). *)
-module Port_plan = Port_plan
+(** The ports of a server, and what it says about them. *)
+module Places = Places
 
 (** At which address a server listens: every one of the machine in production, only this machine's own
     one in development, or what [PAW_HOST] says. *)
@@ -494,9 +494,6 @@ module Sse = Sse
 
 (** {1 WebSockets} (RFC 6455) *)
 
-(** The frame reader/writer (fragmentation, ping/pong, close, permessage-deflate). *)
-module Ws = Ws
-
 (** The upgrade paw: answer a path by handing the caller a {!Ws_channel.t}. *)
 module Websocket = Websocket
 
@@ -507,9 +504,6 @@ module Ws_channel = Ws_channel
 
 (** In-process TLS termination from a cert chain + key, with SNI selection for multi-tenant hosts. *)
 module Tls_termination = Tls_termination
-
-(** The name that a client wants, from the first thing it says with TLS. *)
-module Sni = Sni
 
 (** Where the certificate of a server comes from, for {!Server.run}. *)
 module Https = Https
@@ -528,10 +522,23 @@ module Https_client = Https_client
 (** A connection to another server, for a protocol of your own. *)
 module Dial = Dial
 
-(** One order of a certificate, which {!Acme} makes when there is a need. *)
-module Acme_client = Acme_client
-
 (** {1 The environment} *)
 
 (** Development or production, and what else the variables say that begin with [PAW_]. *)
 module Setting = Setting
+
+(** {1 What it is made of}
+
+    For benchmarks, for tests, and for whoever builds a server of another kind out of these parts. An app needs none of them, and they
+    may change with any version. *)
+module Parts : sig
+  module Http_parse = Http_parse
+  module Request_head = Request_head
+  module Patience = Patience
+  module Responder = Responder
+  module Gzip = Gzip
+  module Port_plan = Port_plan
+  module Ws = Ws
+  module Sni = Sni
+  module Acme_client = Acme_client
+end

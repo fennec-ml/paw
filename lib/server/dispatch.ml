@@ -1,0 +1,98 @@
+(* From a request to its answer, whatever protocol both are sent with. *)
+
+type endpoint = { handler : Pipeline.t; allowed : path:string -> Http.meth list; body : Http.meth -> string -> Body.policy option }
+
+let compile endpoint =
+  { handler = Endpoint.handler endpoint; allowed = (fun ~path -> Endpoint.allowed_methods endpoint ~path); body = Endpoint.body endpoint }
+
+type t = {
+  endpoints : host:string -> endpoint list;
+  max_body : int;
+  clock : float Eio.Time.clock_ty Eio.Resource.t;
+  fs : Eio.Fs.dir_ty Eio.Path.t;
+  patience : Patience.t;
+  request_timeout : float;
+  on_error : Request_error.t -> Http.response;
+  on_access : (Access.t -> unit) option;
+  drain : Drain.t;
+}
+
+(* The access log tells a failure. Without one it is told here, so that none is silent. *)
+let failed t conn (req : Http.request) error what =
+  let resp = t.on_error what in
+  (* some exceptions the app answers as a refusal, a 404 or 403: these are no failures *)
+  let error = if resp.status >= 500 then Some error else None in
+  if Conn.access_sink conn = None && t.on_access = None then Option.iter (Setting.tell "%s %s: %s" (Http.string_of_meth req.meth) req.path) error;
+  Conn.fail conn ?error resp
+
+let refused t conn (req : Http.request) status why = Conn.fail conn ~error:why (t.on_error (Refused (status, req)))
+
+(* A deadline is a timer and a scope of its own for each request, which costs more than all else here. It would catch only a handler
+   that waits for something, so there is none unless somebody wants it. When it comes, all that the handler has begun is cancelled. What
+   is sent while it is made comes later, so an event stream is not cut. *)
+let run t handler conn =
+  let req = Conn.req conn in
+  let attempt () =
+    match handler conn with
+    | conn -> Ok conn
+    | exception exn ->
+      let backtrace = Printexc.get_raw_backtrace () in
+      Eio.Fiber.check (); (* it is no failure of the handler that the connection is over *)
+      Error (`Raised (exn, backtrace))
+  in
+  match if t.request_timeout <= 0. then attempt () else Eio.Time.with_timeout t.clock t.request_timeout attempt with
+  | Ok conn -> conn
+  | Error `Timeout -> failed t conn req "handler timeout" (Handler_timeout req)
+  | Error (`Raised (Body.Refused (status, why), _)) -> refused t conn req status why
+  | Error (`Raised (exn, backtrace)) -> failed t conn req (Access.failure exn backtrace) (Handler_exception (exn, req))
+
+(* Of the endpoints of this host each gets a connection of its own, and the first that answers has it. One that does not has left no
+   trace. *)
+let conn t ?body (req : Http.request) =
+  let endpoints = t.endpoints ~host:req.host in
+  let rec first = function
+    | [] ->
+      let allowed = List.sort_uniq compare (List.concat_map (fun endpoint -> endpoint.allowed ~path:req.path) endpoints) in
+      Conn.respond (Conn.make req) (Request_error.no_answer ~on_error:t.on_error req allowed)
+    | endpoint :: others ->
+      let conn = run t endpoint.handler (Conn.make ?body req) in
+      if Conn.answered conn then conn else first others
+  in
+  first endpoints
+
+let policy t (req : Http.request) =
+  match List.find_map (fun endpoint -> endpoint.body req.meth req.path) (t.endpoints ~host:req.host) with Some policy -> policy | None -> `Whole t.max_body
+
+let refuse t (req : Http.request) status why = refused t (Conn.make req) req status why
+
+(* a hook that raises does not take the answer with it *)
+let hooked conn resp = try Conn.apply_before_send conn resp with (Eio.Cancel.Cancelled _ as e) -> raise e | _ -> resp
+
+let finished t conn resp = Responder.finalize ~now:(Eio.Time.now t.clock) ~req:(Conn.req conn) (hooked conn resp)
+
+let answered conn = match Conn.resp conn with Some resp -> resp | None -> Http.text ~status:404 "Not Found"
+
+let tell t ?sink event =
+  let quietly f = try f event with (Eio.Cancel.Cancelled _ as e) -> raise e | _ -> () in
+  Option.iter quietly t.on_access;
+  Option.iter quietly sink
+
+(* Without anybody who listens the event is not even made. *)
+let log t ?meth ?error conn ~status ~bytes =
+  match (t.on_access, Conn.access_sink conn) with
+  | None, None -> ()
+  | _, sink ->
+    let req = Conn.req conn in
+    let meth = match meth with Some meth -> meth | None -> Http.string_of_meth req.meth in
+    let error = match error with Some _ -> error | None -> Conn.error conn in
+    tell t ?sink
+      (Access.make ~meth ~path:req.path ~status ~dur_us:(Conn.elapsed_us conn) ~bytes ~ip:(Conn.remote_ip conn) ~req_id:(Request_id.current conn) ~error
+         ~version:req.version ~host:req.host ~referer:(Headers.get req.headers "referer") ~user_agent:(Headers.get req.headers "user-agent") ())
+
+let log_nobody t ~remote_ip ~status ~bytes why =
+  if t.on_access <> None then tell t (Access.make ~meth:"" ~path:"" ~status ~dur_us:0 ~bytes ~ip:remote_ip ~error:(Some why) ())
+
+let websocket_failed t conn exn backtrace =
+  let error = Access.failure exn backtrace in
+  if t.on_access = None && Conn.access_sink conn = None then Setting.tell "WS %s: %s" (Conn.path conn) error
+  else log t conn ~meth:"WS" ~error ~status:500 ~bytes:0
