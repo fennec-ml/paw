@@ -1,49 +1,45 @@
-(** RFC 6455 WebSocket codec over Eio buffered IO. Reads enforce the protocol
-    invariants (client frames masked, frame/message size caps, control-frame
-    constraints, reserved bits); writes are server-side (unmasked).
+(** The frames of a websocket (RFC 6455 §5), for either side. What goes from the client to the server is masked, and nothing else is.
 
-    Complete the handshake with {!accept_key}, then loop on {!read_frame}:
     {[
-      (* reply with Sec-WebSocket-Accept: Ws.accept_key client_key *)
-      let rec loop r =
+      let rec go r w =
         match Ws.read_frame r with
-        | Ws.Frame { opcode = Ws.Text; payload; _ } -> handle payload; loop r
-        | Ws.Frame { opcode = Ws.Close; _ } | Ws.Eof -> ()
-        | Ws.Frame _ -> loop r (* ping / pong / binary *)
-        | Ws.Protocol_error _ -> ()
-      in
-      Ws.write_frame w { Ws.fin = true; rsv1 = false; opcode = Ws.Text; payload = "hi" }
+        | Frame { opcode = Ping; payload; _ } -> Ws.write_frame w { fin = true; rsv1 = false; opcode = Pong; payload }; go r w
+        | Frame _ -> go r w
+        | Wrong code -> Ws.write_frame w (Ws.close_frame code)
+        | Eof -> ()
     ]} *)
 
-(** WebSocket frame opcode as defined in RFC 6455 §5.2. *)
 type opcode = Continuation | Text | Binary | Close | Ping | Pong | Other of int
 
-(** [rsv1] carries the permessage-deflate "compressed" bit (RFC 7692). *)
+(** [rsv1] says of a message that it is compressed (RFC 7692). *)
 type frame = { fin : bool; rsv1 : bool; opcode : opcode; payload : string }
 
-(** Outcome of reading a frame. *)
 type read_result =
   | Frame of frame
-  | Eof  (** clean end of stream *)
-  | Protocol_error of string  (** caller should answer with a Close (1002/1009) *)
+  | Eof
+  | Wrong of int  (** what the other side is to be closed with: 1002 for what is no frame, or 1009 for one that is too large *)
 
-(** Maximum permitted single-frame payload (bytes); larger frames are a protocol error. *)
-val max_frame_size : int
-
-(** Maximum permitted reassembled message payload (bytes); used to bound memory on fragmented messages. *)
+(** 16 MB. *)
 val max_message_size : int
 
-(** Compute the [Sec-WebSocket-Accept] value for a client key. *)
+(** The next frame. Nothing is waited for, or kept, of one that is too large.
+    @param is_masked whether it comes from a client (default: yes)
+    @param at_most {!max_message_size} without it *)
+val read_frame : ?is_masked:bool -> ?at_most:int -> Eio.Buf_read.t -> read_result
+
+(** @param mask four bytes that nobody can guess, for a client *)
+val write_frame : ?mask:string -> Eio.Buf_write.t -> frame -> unit
+
+(** What the server answers to this key of a client. *)
 val accept_key : string -> string
 
-(** Read one frame, enforcing all RFC 6455 read invariants. *)
-val read_frame : Eio.Buf_read.t -> read_result
+(** {1 How it is closed} *)
 
-(** Write a server (unmasked) frame. *)
-val write_frame : Eio.Buf_write.t -> frame -> unit
+(** The last frame. Of the reason goes as much as has room, which is 123 bytes. *)
+val close_frame : ?reason:string -> int -> frame
 
-(** A Close frame carrying a 2-byte status code (default 1000). *)
-val close_frame : ?code:int -> unit -> frame
+(** Whether a side may close with this code. Others, such as 1006, are never said. *)
+val may_be_said : int -> bool
 
-(** Write a client-style MASKED frame — for tests that exercise {!read_frame}. *)
-val write_masked_frame : ?mask:string -> Eio.Buf_write.t -> frame -> unit
+(** Code and reason in the last frame of the other side, 1005 if it says none, or the code to close it with when that is no such frame. *)
+val why_closed : string -> (int * string, int) result

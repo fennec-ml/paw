@@ -39,6 +39,8 @@ type stream =
   | File of string * string                          (* path, content-type *)
   | Chunked of string * ((string -> unit) -> unit)   (* content-type, producer fed an [emit] *)
 
+type websocket = { setup : Ws_channel.t -> unit; origins : string list option; protocols : string list; max_message : int }
+
 type t = {
   req : H.request;
   incoming : Body.source option;                         (* the body, when the route takes it as it comes *)
@@ -50,7 +52,7 @@ type t = {
   mutable resp_headers : (string * string) list;         (* accumulated, most-recent first *)
   mutable resp_body : string;
   mutable state : state;
-  mutable upgrade : (Ws_channel.t -> unit) option;
+  mutable upgrade : websocket option;
   mutable stream : stream option;                         (* a pending streamed response *)
   mutable before_send : (H.response -> H.response) list;  (* prepended (O(1)); applied FIFO *)
   mutable before_send_last : (H.response -> H.response) list;  (* the same, after every ordinary hook *)
@@ -102,7 +104,7 @@ let resp (c : t) : H.response option =
 let resp_skeleton (c : t) : H.response = { H.status = c.status; headers = c.resp_headers; body = "" }
 
 let resp_headers (c : t) = c.resp_headers
-let upgrade_handler (c : t) = c.upgrade
+let websocket (c : t) = c.upgrade
 let stream (c : t) : stream option = c.stream
 
 (* apply all before_send hooks to a response, in registration order (FIFO) — the
@@ -436,8 +438,8 @@ let send_chunked (c : t) ?(content_type = "application/octet-stream")
   c
 
 (* answer by upgrading to a websocket; [setup] receives the live channel *)
-let upgrade (c : t) (setup : Ws_channel.t -> unit) : t =
-  c.upgrade <- Some setup;
+let upgrade (c : t) ?origins ?(protocols = []) ?(max_message = Ws.max_message_size) setup : t =
+  c.upgrade <- Some { setup; origins; protocols; max_message };
   c.state <- Upgraded;
   c
 

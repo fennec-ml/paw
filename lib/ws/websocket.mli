@@ -1,13 +1,16 @@
-(** WebSocket endpoint as a paw. On a request targeting [path], it answers by upgrading the
-    connection and running [setup] on the live channel; otherwise it declines. The RFC 6455
-    handshake/framing is handled by the server. *)
+(** A websocket at a path.
 
-(** Build a websocket paw serving [path] with the channel callback [setup]. In [setup], use
-    [ch.send] to push a frame and set [ch.on_text] / [ch.on_close] to handle the peer:
     {[
-      let paw =
-        Websocket.make "/ws" (fun ch ->
-            ch.Ws_channel.on_text <- (fun msg -> ch.send ("echo: " ^ msg));
-            ch.on_close <- (fun () -> ()))
-    ]} *)
-val make : string -> (Ws_channel.t -> unit) -> Pipeline.t
+      Paw.endpoint ()
+      |> Paw.use (Websocket.make "/ws" (fun ch -> ch.on_text <- (fun text -> ch.send ("echo: " ^ text))))
+    ]}
+
+    A browser sends its cookies along from whatever page the websocket is opened, and does not ask before. So by itself this is only for
+    pages of the same host, and for programs, which are no page at all: others are told 403. *)
+
+(** Calls the function with the {!Ws_channel} of each client that comes to this path.
+    @param origins the hosts whose pages may open it, instead of its own: ["app.example.com"], ["*.example.com"], or ["*"] for every page
+    there is, when nothing that it says or does depends on who has signed in
+    @param protocols those that the app speaks, the best first. The first that the client speaks, too, is agreed on.
+    @param max_message the largest that a client may send, in bytes (default: 16 MB). A larger one closes its websocket (1009). *)
+val make : ?origins:string list -> ?protocols:string list -> ?max_message:int -> string -> (Ws_channel.t -> unit) -> Pipeline.t

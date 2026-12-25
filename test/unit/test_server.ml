@@ -169,7 +169,7 @@ let%test_unit "websockets that break off without a word give their places back, 
     in
     let upgrade = "GET /ws HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" in
     for _ = 1 to 5 do ignore (ask upgrade) done;
-    ignore (ask upgrade ~say:(fun c -> Eio.Buf_write.with_flow c (fun w -> Ws.write_masked_frame w { Ws.fin = true; rsv1 = false; opcode = Ws.Text; payload = "no such room" })));
+    ignore (ask upgrade ~say:(fun c -> Eio.Buf_write.with_flow c (fun w -> Ws.write_frame ~mask:"abcd" w { Ws.fin = true; rsv1 = false; opcode = Ws.Text; payload = "no such room" })));
     Hunt_unit.check "still answered" (contains (ask "GET / HTTP/1.1") " 200 ");
     while !log = [] || !closed < 6 do Eio.Time.sleep clock 0.001 done
   in

@@ -2,7 +2,7 @@
 open Ws_connection
 
 (* [connect ()] is the browser's end of a new connection, and the promise that the server is done with it *)
-let serving_ ?ping_every ?(compressed = `No) ?(failed = ignore) setup test =
+let serving_ ?ping_every ?(compressed = `No) ?(failed = ignore) ?protocol ?max_message setup test =
   Eio_main.run @@ fun env ->
   let clock = Eio.Stdenv.clock env in
   Eio.Switch.run @@ fun outer ->
@@ -15,7 +15,7 @@ let serving_ ?ping_every ?(compressed = `No) ?(failed = ignore) setup test =
            let peer = Peer.watched ~sw ~timeout:Eio.Time.Timeout.none server in
            Eio.Buf_write.with_flow (Peer.flow peer) @@ fun w ->
            let r = Eio.Buf_read.of_flow (Peer.flow peer) ~max_size:max_int in
-           serve ~sw ~clock ~came:(fun () -> Peer.came peer) ?ping_every ~compressed ~failed:(fun e _ -> failed e) r w setup
+           serve ~sw ~clock ~came:(fun () -> Peer.came peer) ?ping_every ?protocol ?max_message ~compressed ~failed:(fun e _ -> failed e) r w setup
          with Peer.Gone -> ());
         Eio.Resource.close server;
         Eio.Promise.resolve tell_over ();
@@ -24,9 +24,11 @@ let serving_ ?ping_every ?(compressed = `No) ?(failed = ignore) setup test =
   in
   Eio.Time.with_timeout_exn clock 10. (fun () -> test ~clock connect)
 
-let say_ ?(rsv1 = false) ?(opcode = Ws.Text) browser payload =
+let mask_ = "\x12\x34\x56\x78"
+
+let say_ ?(fin = true) ?(rsv1 = false) ?(opcode = Ws.Text) browser payload =
   let w = Eio.Buf_write.create 1024 in
-  Ws.write_masked_frame w { Ws.fin = true; rsv1; opcode; payload };
+  Ws.write_frame ~mask:mask_ w { Ws.fin; rsv1; opcode; payload };
   Eio.Flow.copy_string (Eio.Buf_write.serialize_to_string w) browser
 
 let ears_ browser = Eio.Buf_read.of_flow browser ~max_size:max_int
@@ -39,7 +41,7 @@ let hear_ r =
 
 let text_ payload = (0x81, payload)
 let ping_ = (0x89, "")
-let closed_ code = (0x88, (Ws.close_frame ~code ()).payload)
+let closed_ code = (0x88, (Ws.close_frame code).payload)
 
 let%test_unit "a message goes to the app and its answer back; a websocket that is closed or breaks off is over at once, and the app hears of it once" =
   let ended = ref 0 in
@@ -124,7 +126,7 @@ let%test_unit "a client that pings and does not read is not read either, until i
       let pings = 300_000 and sent = ref 0 and payload = String.make 125 'p' in
       let thousand =
         let w = Eio.Buf_write.create 200_000 in
-        for _ = 1 to 1000 do Ws.write_masked_frame w (frame ~payload Ping) done;
+        for _ = 1 to 1000 do Ws.write_frame ~mask:mask_ w (frame ~payload Ping) done;
         Eio.Buf_write.serialize_to_string w
       in
       let rec still before = Eio.Time.sleep clock 0.05; if !sent > before then still !sent in
@@ -161,7 +163,7 @@ let%test_unit "what the app's callback raises is told, and closes the websocket 
 
 let%test_unit "a text that is no UTF-8 closes the connection (1007) and never reaches the app; binary data does" =
   let got = ref [] in
-  serving_ (fun ch -> ch.on_text <- (fun text -> got := text :: !got)) (fun ~clock:_ connect ->
+  serving_ (fun ch -> ch.on_text <- (fun text -> got := text :: !got); ch.on_binary <- (fun bytes -> got := bytes :: !got)) (fun ~clock:_ connect ->
       let browser, over = connect () in
       say_ browser "Gr\xc3\xbc\xc3\x9fe";
       say_ browser ~opcode:Binary "\xff\x00";
@@ -218,3 +220,59 @@ let%test_unit "compressed: an inflate bomb closes with 1009 and is never materia
       say_ browser ~rsv1:true bomb;
       Hunt_unit.check "closed" (hear_ (ears_ browser) = closed_ 1009));
   Hunt_unit.check "messages" (!got = 0)
+
+let%test_unit "the app closes it once all is said, and hears no more" =
+  let got = ref [] and channel = ref None in
+  let setup (ch : Ws_channel.t) =
+    channel := Some ch;
+    ch.on_text <- (fun text -> got := text :: !got; ch.send "one"; ch.send_binary "\255"; ch.close ~code:4001 ~reason:"enough" (); ch.close (); ch.send "never said")
+  in
+  serving_ setup (fun ~clock:_ connect ->
+      let browser, over = connect () in
+      let r = ears_ browser in
+      say_ browser "go";
+      let first = hear_ r in
+      let second = hear_ r in
+      Hunt_unit.check "what was said before" (first = text_ "one" && second = (0x82, "\255"));
+      Hunt_unit.check "the end" (hear_ r = (0x88, (Ws.close_frame ~reason:"enough" 4001).payload));
+      say_ browser "too late";
+      Hunt_unit.check "it waits for the answer" (not (Eio.Promise.is_resolved over));
+      say_ browser ~opcode:Close (Ws.close_frame 4001).payload;
+      Eio.Promise.await over;
+      Hunt_unit.check "nothing after it" (Eio.Buf_read.at_end_of_input r));
+  Hunt_unit.check "heard" (!got = [ "go" ] && (Option.get !channel).closed = Some (4001, "enough"))
+
+let%test_unit "why it was closed" =
+  let why = ref None in
+  let setup (ch : Ws_channel.t) = ch.on_close <- (fun () -> why := ch.closed) in
+  serving_ setup (fun ~clock:_ connect ->
+      let ends what end_ ~answer ~expected =
+        let browser, over = connect () in
+        end_ browser;
+        (match answer with Some answer -> Hunt_unit.check (what ^ ": the answer") (hear_ (ears_ browser) = answer) | None -> Eio.Resource.close browser);
+        Eio.Promise.await over;
+        Hunt_unit.check what (!why = Some expected)
+      in
+      ends "as it says" (fun b -> say_ b ~opcode:Close (Ws.close_frame ~reason:"goodbye" 4000).payload) ~answer:(Some (closed_ 4000)) ~expected:(4000, "goodbye");
+      ends "nothing said" (fun b -> say_ b ~opcode:Close "") ~answer:(Some (0x88, "")) ~expected:(1005, "");
+      ends "gone" ignore ~answer:None ~expected:(1006, "");
+      ends "a code that nobody says" (fun b -> say_ b ~opcode:Close (Ws.close_frame 1006).payload) ~answer:(Some (closed_ 1002)) ~expected:(1002, "");
+      ends "bytes, and the app reads none" (fun b -> say_ b ~opcode:Binary "\255"; say_ b ~opcode:Close (Ws.close_frame 1000).payload)
+        ~answer:(Some (0x88, (Ws.close_frame ~reason:"only texts are read here" 1003).payload)) ~expected:(1003, "only texts are read here"))
+
+let%test_unit "a message in parts is one, and what is none ends the websocket" =
+  let got = ref [] in
+  serving_ ~max_message:10 (fun ch -> ch.on_text <- (fun text -> got := text :: !got)) (fun ~clock:_ connect ->
+      let ends what code says =
+        let browser, over = connect () in
+        List.iter (fun (fin, rsv1, opcode, payload) -> say_ browser ~fin ~rsv1 ~opcode payload) says;
+        Hunt_unit.check what (hear_ (ears_ browser) = closed_ code);
+        Eio.Promise.await over
+      in
+      ends "in parts, with a pong between" 1000 [ (false, false, Text, "ha"); (true, false, Pong, ""); (false, false, Continuation, "r"); (true, false, Continuation, "e"); (true, false, Close, "\003\232") ];
+      ends "another before the end" 1002 [ (false, false, Text, "a"); (true, false, Text, "b") ];
+      ends "the end of nothing" 1002 [ (true, false, Continuation, "b") ];
+      ends "compressed, without having agreed on it" 1002 [ (true, true, Text, "b") ];
+      ends "too large" 1009 [ (true, false, Text, "12345678901") ];
+      ends "too large, in parts" 1009 [ (false, false, Text, "123456"); (false, false, Continuation, "78901") ]);
+  Hunt_unit.check "got" (!got = [ "hare" ])

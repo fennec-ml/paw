@@ -98,15 +98,16 @@ let answer t head framing =
       match Incoming.pass_over body with () -> `Next | exception Body.Refused _ -> `End)
     | Some _ -> close_slowly t; `End
   in
-  match (Conn.upgrade_handler conn, Conn.stream conn) with
-  | Some setup, _ -> (
-    match if left_over () = None then Ws_handshake.answer req else Error (Http.text ~status:400 "A websocket does not begin with a body") with
+  match (Conn.websocket conn, Conn.stream conn) with
+  | Some { setup; origins; protocols; max_message }, _ -> (
+    match if left_over () = None then Ws_handshake.answer ?origins ~protocols ~host:(Conn.host conn) req else Error (Http.text ~status:400 "A websocket does not begin with a body") with
     | Error resp -> after (send t conn resp ~keep_alive)
-    | Ok (compressed, headers) ->
+    | Ok { compressed; protocol; headers } ->
       Response_writer.switch_protocols t.w (Dispatch.hooked conn { status = 101; headers = headers @ Conn.resp_headers conn; body = "" });
       let session () =
-        Ws_connection.serve ~sw:t.sw ~clock:t.dispatch.clock ~came:(fun () -> Peer.came t.peer) ~compressed
-          ~failed:(Dispatch.websocket_failed t.dispatch conn) t.r t.w setup
+        Ws_connection.serve ~sw:t.sw ~clock:t.dispatch.clock ~came:(fun () -> Peer.came t.peer) ~compressed ?protocol ~max_message
+          ~failed:(Dispatch.websocket_failed t.dispatch conn) t.r t.w setup;
+        close_slowly t
       in
       `Websocket session)
   | None, Some stream -> after (send_stream t conn stream ~keep_alive)
@@ -130,7 +131,7 @@ let rec requests t =
       | exception e -> Drain.leave t.dispatch.drain; raise e))
 
 let serve dispatch ~sw ~peer ~scheme ~remote_ip flow =
-  let r = Eio.Buf_read.of_flow flow ~max_size:(16 * 1024 * 1024) in
+  let r = Eio.Buf_read.of_flow flow ~max_size:max_int (* whoever reads has a limit of its own *) in
   Eio.Buf_write.with_flow flow @@ fun w ->
   let t = { dispatch; sw; peer; flow; scheme; remote_ip; r; w; out = Http_parse.make_out (); is_fresh = true } in
   Drain.arrive dispatch.drain;

@@ -308,7 +308,7 @@ let%test "delete_cookie expires the cookie (Max-Age=0)" =
 
 let%test "upgrade: handler set, answered, no buffered resp" =
   let c = upgrade (make (req_ "/")) (fun _ -> ()) in
-  upgrade_handler c <> None && answered c && resp c = None
+  websocket c <> None && answered c && resp c = None
 
 let%test "send_file sets a File stream + answers" =
   let c = send_file (make (req_ "/")) ~path:"/tmp/x.txt" () in

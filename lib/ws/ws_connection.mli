@@ -17,6 +17,8 @@
     {!Peer.Gone} when the other side is gone, or does not take the last that it is told.
     @param came how many bytes have come from the client so far: a sign that it is there, also in the middle of a long message
     @param ping_every how often the client is asked whether it is there, in seconds (30)
+    @param protocol what was agreed on, for {!Ws_channel.t}
+    @param max_message the largest that is taken; a larger one closes the websocket (1009)
     @param compressed what was agreed on (permessage-deflate): nothing, or that each message is compressed by itself, or that they
     may refer to those before, for a client that keeps them. Less than a kilobyte in one go is not compressed.
     @param failed hears of what the app's callbacks raise. A client whose message failed so is closed with 1011. *)
@@ -25,6 +27,8 @@ val serve :
   clock:_ Eio.Time.clock ->
   came:(unit -> int) ->
   ?ping_every:float ->
+  ?protocol:string ->
+  ?max_message:int ->
   compressed:[ `No | `Each | `Together ] ->
   failed:(exn -> Printexc.raw_backtrace -> unit) ->
   Eio.Buf_read.t ->

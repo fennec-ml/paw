@@ -26,7 +26,7 @@
 
 (** The mutable request/response carrier that flows through a paw pipeline. One conn per
     request, one fiber — never shared. Build the response through the setters and answerers
-    below; the server reads {!resp}, {!stream}, or {!upgrade_handler} after the pipeline runs. *)
+    below; the server reads {!resp}, {!stream}, or {!websocket} after the pipeline runs. *)
 type t
 
 (** A streamed response body the server writes without buffering. *)
@@ -53,8 +53,11 @@ val resp_skeleton : t -> Http.response
 (** The headers that were set so far. *)
 val resp_headers : t -> Headers.t
 
-(** The pending websocket-upgrade setup, if a paw requested one. *)
-val upgrade_handler : t -> (Ws_channel.t -> unit) option
+(** What {!upgrade} was given. *)
+type websocket = { setup : Ws_channel.t -> unit; origins : string list option; protocols : string list; max_message : int }
+
+(** The websocket that this request becomes, if a paw has said so. *)
+val websocket : t -> websocket option
 
 (** The pending streamed response, if any. *)
 val stream : t -> stream option
@@ -318,8 +321,9 @@ val download : t -> ?content_type:string -> filename:string -> string -> t
     Use content-type ["text/event-stream"] for SSE. *)
 val send_chunked : t -> ?content_type:string -> ((string -> unit) -> unit) -> t
 
-(** Answer by upgrading to a websocket; [setup] receives the live channel. *)
-val upgrade : t -> (Ws_channel.t -> unit) -> t
+(** The request becomes a websocket, and the function gets its channel. For one at a path of its own there is {!Websocket.make}, which
+    says what the others are for. *)
+val upgrade : t -> ?origins:string list -> ?protocols:string list -> ?max_message:int -> (Ws_channel.t -> unit) -> t
 
 (** Explicitly halt with no response (rare; the server turns this into a 404). *)
 val halt : t -> t
