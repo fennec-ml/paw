@@ -13,6 +13,27 @@ and dh_params_unpack { Core.dh_p ; dh_g ; dh_Ys } =
   | Ok dh -> Ok (dh, dh_Ys)
   | Error _ as e -> e
 
+(* PAW: Digestif's, but SHA-256 with the instructions of ARM. The HKDF of the library kdf makes a block more than is needed each time. *)
+module Hash = struct
+  let digest hash text =
+    match hash with
+    | `SHA256 -> Sha256.digest text
+    | hash -> let module H = (val Digestif.module_of_hash' hash) in H.(to_raw_string (digest_string text))
+
+  let hmac hash ~key text =
+    match hash with
+    | `SHA256 -> Sha256.hmac ~key text
+    | hash -> let module H = (val Digestif.module_of_hash' hash) in H.(to_raw_string (hmac_string ~key text))
+
+  (* RFC 5869, 2.3 *)
+  let expand ~hash ~prk ~info length =
+    let rec blocks so_far last n =
+      if String.length so_far >= length then String.sub so_far 0 length
+      else let next = hmac hash ~key:prk (String.concat "" [ last; info; String.make 1 (Char.chr n) ]) in blocks (so_far ^ next) next (n + 1)
+    in
+    blocks "" "" 1
+end
+
 module Ciphers = struct
 
   (* I'm not sure how to get rid of this type, but would welcome a solution *)
@@ -36,13 +57,16 @@ module Ciphers = struct
   let get_aead =
     function
     | AES_128_CCM | AES_256_CCM ->
-       K_AEAD ((module AES.CCM16 : AEAD with type key = AES.CCM16.key),
+       K_AEAD ((module AES.CCM16 : State.AEAD with type key = AES.CCM16.key),
                AES.CCM16.of_secret, true)
+    (* PAW: with the instructions of ARM, which mirage-crypto does not use *)
+    | AES_128_GCM | AES_256_GCM when Gcm.is_here ->
+       K_AEAD ((module Gcm : State.AEAD with type key = Gcm.key), Gcm.of_secret, true)
     | AES_128_GCM | AES_256_GCM ->
-       K_AEAD ((module AES.GCM : AEAD with type key = AES.GCM.key),
+       K_AEAD ((module AES.GCM : State.AEAD with type key = AES.GCM.key),
                AES.GCM.of_secret, true)
     | CHACHA20_POLY1305 ->
-       K_AEAD ((module Chacha20 : AEAD with type key = Chacha20.key),
+       K_AEAD ((module Chacha20 : State.AEAD with type key = Chacha20.key),
                Chacha20.of_secret, false)
 
   let get_aead_cipher ~secret ~nonce aead_cipher =
@@ -129,15 +153,20 @@ let cbc_unpad data =
   with Invalid_argument _ -> None
 
 let tag_len (type a) cipher =
-  let module C = (val cipher : AEAD with type key = a) in
+  let module C = (val cipher : State.AEAD with type key = a) in
   C.tag_size
 
 let encrypt_aead (type a) ~cipher ~key ~nonce ?adata data =
-  let module C = (val cipher : AEAD with type key = a) in
+  let module C = (val cipher : State.AEAD with type key = a) in
   C.authenticate_encrypt ~key ~nonce ?adata data
 
+(* PAW *)
+let encrypt_aead_into (type a) ~cipher ~key ~nonce ~adata src dst ~dst_off len =
+  let module C = (val cipher : State.AEAD with type key = a) in
+  C.authenticate_encrypt_into ~key ~nonce ~adata src ~src_off:0 dst ~dst_off ~tag_off:(dst_off + len) len
+
 let decrypt_aead (type a) ~cipher ~key ~nonce ?adata data =
-  let module C = (val cipher : AEAD with type key = a) in
+  let module C = (val cipher : State.AEAD with type key = a) in
   C.authenticate_decrypt ~key ~nonce ?adata data
 
 let encrypt_cbc (type a) ~cipher ~key ~iv data =

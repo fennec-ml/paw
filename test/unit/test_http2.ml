@@ -21,7 +21,7 @@ let run_ ?(settings = []) ?timeout ?max_body ?(paths = Fun.id) test =
   let endpoint = Endpoint.make ~name:"t" ~hosts:[ "*" ] () |> Endpoint.get "/" (fun c -> Conn.text c "home") |> paths in
   let dispatch = Support.dispatch ?timeout ?max_body env endpoint in
   let ours, theirs = Eio_unix.Net.socketpair_stream ~sw () in
-  Eio.Fiber.fork_daemon ~sw (fun () -> (try Eio.Switch.run (fun _ -> Connection.serve dispatch ours (`Unix "")) with Eio.Io _ -> ()); Eio.Flow.close ours; `Stop_daemon);
+  Eio.Fiber.fork_daemon ~sw (fun () -> (try Eio.Switch.run (fun _ -> Support.connection dispatch ours (`Unix "")) with Eio.Io _ -> ()); Eio.Flow.close ours; `Stop_daemon);
   Eio.Time.with_timeout_exn (Eio.Stdenv.clock env) 20. @@ fun () ->
   let result =
     Eio.Buf_write.with_flow theirs @@ fun w ->
@@ -325,10 +325,10 @@ let%test_unit "over TLS both sides agree on it, and event streams stay when noth
   let endpoint = Endpoint.get "/late" (fun c -> Eio.Time.sleep (Eio.Stdenv.clock env) 0.3; Conn.text c "late") paths in
   let ours, theirs = Eio_unix.Net.socketpair_stream ~sw () in
   let dispatch = Support.dispatch ~timeout:0.1 env endpoint in
-  Eio.Fiber.fork_daemon ~sw (fun () -> Connection.serve dispatch ~https:(Https.from (fun _ -> Some tls)) ours (`Unix ""); `Stop_daemon);
+  Eio.Fiber.fork_daemon ~sw (fun () -> Support.connection dispatch ~https:(Https.from (fun _ -> Some tls)) ours (`Unix ""); `Stop_daemon);
   let authenticator ?ip:_ ~host:_ _ = Ok None in
-  let config = match Tls.Config.client ~authenticator ~alpn_protocols:[ "h2" ] () with Ok config -> config | Error (`Msg m) -> failwith m in
-  let flow = Tls_eio.client_of_flow config theirs in
+  let config = match Paw_tls.Config.client ~authenticator ~alpn_protocols:[ "h2" ] () with Ok config -> config | Error (`Msg m) -> failwith m in
+  let flow = Paw_tls.Tls_eio.client_of_flow config theirs in
   Eio.Buf_write.with_flow flow @@ fun w ->
   let c = { w; r = Eio.Buf_read.of_flow flow ~max_size:max_int; ours = Hpack.table (); theirs = Hpack.table (); dispatch; env = (env :> Eio_unix.Stdenv.base) } in
   Eio.Buf_write.string w Frame.preface;

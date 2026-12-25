@@ -13,9 +13,11 @@ let sending_ ?(size = 100_000) ~seconds ~most () =
     let shutdown () _ = ()
   end in
   let socket = Eio.Resource.T ((), Eio.Resource.handler (H (Eio.Resource.Close, ignore) :: Eio.Resource.bindings (Eio.Flow.Pi.two_way (module Slow)))) in
-  match Eio.Switch.run (fun sw -> Eio.Flow.copy_string (String.make size 'x') (flow (watched ~sw ~timeout:(timeout 30.) socket))) with
-  | () -> `Has_all_after (now ())
-  | exception Gone -> `Gone_after (now ())
+  let patience = Patience.make (timeout 30.) ~seconds:30. ~now in
+  let has_all = ref false in
+  ignore (with_ ~patience socket (fun peer -> Eio.Flow.copy_string (String.make size 'x') (flow peer); has_all := true; Poller.Over));
+  if !has_all then `Has_all_after (now ())
+  else `Gone_after (now ())
 
 let%test "one that takes a little now and then gets all of it, however long that is" = sending_ ~seconds:50. ~most:1_000 () = `Has_all_after 5_100.
 let%test "one that takes nothing any more is gone after two minutes" = sending_ ~seconds:1e9 ~most:1_000 () = `Gone_after 120.
@@ -26,15 +28,17 @@ let%test_unit "what comes is counted, and one that is sent nothing may be silent
     Eio_main.run @@ fun env ->
     Eio.Switch.run @@ fun outer ->
     let ours, theirs = Eio_unix.Net.socketpair_stream ~sw:outer () in
-    let timeout = Eio.Time.Timeout.seconds (Eio.Stdenv.mono_clock env) 0.001 in
-    match
-      Eio.Switch.run @@ fun sw ->
-      let peer = watched ~sw ~timeout ours and into = Cstruct.create 10 in
+    let came_ = ref 0 in
+    let _ : Poller.step =
+      with_ ~patience:(Patience.seconds (Eio.Stdenv.mono_clock env) 0.001) ours @@ fun peer ->
+      let into = Cstruct.create 10 in
       Eio.Time.sleep (Eio.Stdenv.clock env) 0.01;
       Eio.Flow.copy_string "hello" theirs;
       Hunt_unit.check "heard" (Eio.Flow.single_read (flow peer) into = 5 && Cstruct.to_string ~len:5 into = "hello");
-      came peer
-    with n -> n | exception Gone -> -1
+      came_ := came peer;
+      Poller.Over
+    in
+    !came_
   in
   Hunt_unit.check_eq "bytes" ~expected:"5" ~got:(string_of_int ended)
 
@@ -42,7 +46,7 @@ let%test_unit "one can look at how it begins, and nothing of that is lost" =
   Eio_main.run @@ fun env ->
   Eio.Switch.run @@ fun sw ->
   let ours, theirs = Eio_unix.Net.socketpair_stream ~sw () in
-  let peer = watched ~sw ~timeout:(Eio.Time.Timeout.seconds (Eio.Stdenv.mono_clock env) 5.) ours in
+  ignore @@ with_ ~patience:(Patience.seconds (Eio.Stdenv.mono_clock env) 5.) ours @@ fun peer ->
   let say () = Eio.Flow.copy_string "hel" theirs; Eio.Fiber.yield (); Eio.Flow.copy_string "lo you" theirs; Eio.Flow.shutdown theirs `Send in
   let look () =
     let first = beginning peer ~whole:(fun text -> String.length text >= 5) in
@@ -52,4 +56,5 @@ let%test_unit "one can look at how it begins, and nothing of that is lost" =
     Hunt_unit.check "and then all of it is read" (Eio.Flow.single_read (flow peer) into = 2 && Cstruct.to_string into ^ Eio.Flow.read_all (flow peer) = "hello you");
     Hunt_unit.check_eq "counted once" ~expected:"9" ~got:(string_of_int (came peer))
   in
-  Eio.Fiber.both say look
+  Eio.Fiber.both say look;
+  Poller.Over

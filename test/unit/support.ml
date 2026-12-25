@@ -25,13 +25,16 @@ let dispatch ?(timeout = 5.) ?(request_timeout = 0.) ?(max_body = 8 * 1024 * 102
   { endpoints = (fun ~host:_ -> endpoints); max_body; clock = Eio.Stdenv.clock env; fs = Eio.Stdenv.fs env;
     patience = Patience.seconds (Eio.Stdenv.mono_clock env) timeout; request_timeout; on_error; on_access; drain = Drain.create () }
 
+(* one that is served without a poller, where nothing rests *)
+let connection ?https ?proxied dispatch socket address = match Connection.serve dispatch ?https ?proxied socket address with Poller.Over -> () | Rest _ -> assert false
+
 (* what comes back for these bytes over a real connection, up to its end *)
 let exchange ~env dispatch request =
   Eio.Switch.run @@ fun sw ->
   let net = Eio.Stdenv.net env in
   let door = Eio.Net.listen ~sw ~reuse_addr:true ~backlog:1 net (`Tcp (loopback, 0)) in
   let port = match Eio.Net.listening_addr door with `Tcp (_, port) -> port | `Unix _ -> 0 in
-  Eio.Fiber.fork ~sw (fun () -> Eio.Net.accept_fork ~sw door ~on_error:raise (Connection.serve dispatch));
+  Eio.Fiber.fork ~sw (fun () -> Eio.Net.accept_fork ~sw door ~on_error:raise (connection dispatch));
   let client = Eio.Net.connect ~sw net (`Tcp (loopback, port)) in
   Eio.Flow.copy_string request client;
   let answer = Eio.Buf_read.take_all (Eio.Buf_read.of_flow client ~max_size:20_000_000) in

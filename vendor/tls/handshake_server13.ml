@@ -289,8 +289,7 @@ let answer_client_hello ~hrr state ch raw =
           let log = log ^ cert_raw in
 
           let tbs =
-            let module H = (val Digestif.module_of_hash' (Ciphersuite.hash13 cipher)) in
-            H.(to_raw_string (digest_string log))
+            (* PAW *) Crypto.Hash.digest (Ciphersuite.hash13 cipher) log
           in
           let* signed =
             signature `TLS_1_3
@@ -415,8 +414,7 @@ let answer_client_certificate state cert (sd : session_data13) client_fini dec_c
 
 let answer_client_certificate_verify state cv (sd : session_data13) client_fini dec_ctx st raw log =
   let tbs =
-    let module H = (val Digestif.module_of_hash' (Ciphersuite.hash13 sd.ciphersuite13)) in
-    H.(to_raw_string (digest_string log))
+    (* PAW *) Crypto.Hash.digest (Ciphersuite.hash13 sd.ciphersuite13) log
   in
   let* () =
     verify_digitally_signed `TLS_1_3

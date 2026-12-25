@@ -4,8 +4,8 @@
  (name test_certificates)
  (package paw)
  (modules test_certificates authority)
- (libraries paw base64 digestif domain-name eio eio_main eio.unix hunt.unit mirage-crypto-pk mirage-crypto-rng.unix ptime ptime.clock.os tls
-  tls-eio unix x509 zarith))
+ (libraries paw base64 digestif domain-name eio eio_main eio.unix hunt.unit mirage-crypto-pk mirage-crypto-rng.unix ptime ptime.clock.os
+  paw_tls unix x509 zarith))
 
 ; The same order at a real one, when somebody has it.
 

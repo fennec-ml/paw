@@ -2,8 +2,8 @@
 
 let as_it_is dispatch ?error conn resp ~whole =
   let resp = Dispatch.finished dispatch conn resp in
-  whole resp;
-  Dispatch.log dispatch conn ?error ~status:resp.Http.status ~bytes:(String.length resp.body)
+  let log () = Dispatch.log dispatch conn ?error ~status:resp.Http.status ~bytes:(String.length resp.body) in
+  match whole resp with () -> log () | exception e -> log (); raise e
 
 let respond dispatch ?error conn resp ~whole =
   match Dispatch.hooked dispatch conn resp with Ok resp | Error resp -> as_it_is dispatch ?error conn resp ~whole

@@ -11,6 +11,7 @@ Each folder of `lib` stands on those before it.
 | `path` | What a path says. A library of its own, `paw.path`, since pages in a browser read paths, too. |
 | `setting` `secret` | What the environment says; keys, tokens, and what is compared without telling how much of it was right. |
 | `http` | Requests, answers and what is in them. Nothing here waits, except where a body is read. |
+| `socket` | What the system tells of sockets, and what is to be sent to them. |
 | `conn` | `Conn.t`: a request with what has become of its answer. |
 | `pipeline` `routing` | Paws, routes, endpoints, hosts. |
 | `middleware` | The paws that come with it, each in a file of its own. |
@@ -19,10 +20,15 @@ Each folder of `lib` stands on those before it.
 | `http2` | The same for HTTP/2. |
 | `tls` | Certificates: read, ordered, renewed, chosen. |
 | `client` | Calls to others. |
+| `crypto` | AES-GCM and SHA-256 with the instructions of ARM, a library of its own, since TLS needs it, too. Not seen from outside. |
+
+`vendor/tls` is the library [tls](https://github.com/mirleft/ocaml-tls) with a few changes. [Its README](../vendor/tls/README.md) says which, why, and how to take a newer version. Nothing of it is in an
+interface of paw, so it can go again without anybody noticing.
 
 ## The way of a request
 
-`Paw.serve` looks at the endpoints and settings, `Server` opens the sockets and starts a domain for each core, and in each of them an `Acceptor` takes connections. `Connection` finds
+`Paw.serve` looks at the endpoints and settings, `Server` opens the sockets and starts a domain for each core, and in each of them an `Acceptor` takes connections. A connection
+stays with its domain, so it is given to the one that has the fewest. `Connection` finds
 out what a connection is: whether there is a header of a proxy before it, whether it is TLS, and whether it speaks HTTP/2, which the client says in the handshake or with its first
 bytes.
 
@@ -30,7 +36,21 @@ bytes.
 paws, and makes an answer out of whatever goes wrong. `Answer` runs what is to be done before sending, and gives a finished answer or a stream to the protocol. `Responder` makes the
 `ETag`, compresses, and adds the headers that every answer has.
 
-With HTTP/1 a connection has one fiber that reads and answers, and one that writes. With HTTP/2 one reads frames, one writes, one looks at the time, and each request has one of its own.
+With HTTP/1 a connection has one fiber while a request is read and answered, and none while the next one is waited for: it is a step then, which the `Poller` calls when something has come, or when nothing has
+come for too long. With HTTP/2 one fiber reads frames, one writes, one looks at the time, and each request has one of its own.
+
+## Sockets
+
+`Poller` asks kqueue or epoll itself, once in each domain, and tells the fibers. Eio would ask the system for each socket that is waited for, and each time that it looks costs as much as a whole request. All
+else, such as files, timers and connections to others, is Eio's.
+
+Before the poller sleeps it looks a few times more, since a client that asks for one thing after the other has its next request here sooner than a sleeper wakes up. Where that was in vain it is done less and less,
+and a server at rest uses no processor at all.
+
+A socket is told of once for each change, so the poller remembers whether there is still something to read, and whether something can be written. Time limits are counted in ticks by one fiber for
+all sockets of a domain.
+
+An answer is written into a buffer that the domain lends, and a long text is sent from where it is. `Tls_flow` does the same for TLS: the library makes the records, and this sends them.
 
 ## What must stay true
 

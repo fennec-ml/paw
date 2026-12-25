@@ -2,10 +2,11 @@
 
 type t = (string * string) list
 
-let ci_equal a b =
-  let n = String.length a in
-  let rec same i = i = n || (Char.lowercase_ascii (String.unsafe_get a i) = Char.lowercase_ascii (String.unsafe_get b i) && same (i + 1)) in
-  n = String.length b && same 0
+let same_letter a b = a = b || Char.lowercase_ascii a = Char.lowercase_ascii b
+
+(* not a closure, since each request asks dozens of times *)
+let rec same_from a b i n = i = n || (same_letter (String.unsafe_get a i) (String.unsafe_get b i) && same_from a b (i + 1) n)
+let ci_equal a b = let n = String.length a in n = String.length b && same_from a b 0 n
 
 let rec get headers name = match headers with [] -> None | (its, value) :: others -> if ci_equal its name then Some value else get others name
 let get_all headers name = List.filter_map (fun (its, value) -> if ci_equal its name then Some value else None) headers

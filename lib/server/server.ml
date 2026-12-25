@@ -102,7 +102,7 @@ let run ?(timeout = 30.) ?(request_timeout = 0.) ?(grace = 10.) ?(max_conns = 10
         { Dispatch.endpoints; max_body; clock; fs = Eio.Stdenv.fs env; patience = Patience.seconds (Eio.Stdenv.mono_clock env) timeout; request_timeout;
           on_error; on_access; drain }
       in
-      fun socket address -> Connection.no_delay socket; Connection.serve dispatch ?https ~proxied socket address
+      Connection.serve dispatch ?https ~proxied
     in
     let given = Listener.given () and file = ref None in
     Fun.protect ~finally:(fun () -> Listener.remove_file where !file) @@ fun () ->
@@ -133,7 +133,7 @@ let run ?(timeout = 30.) ?(request_timeout = 0.) ?(grace = 10.) ?(max_conns = 10
           Drain.close_websockets drain ~clock;
           Eio.Promise.resolve tell_quiet ());
       let accept () =
-        Acceptor.run ~domain_mgr:(Eio.Stdenv.domain_mgr env) ~domains:(domains ~dev parallelism) ~clock ~places:(Eio.Semaphore.make max_conns)
+        Acceptor.run ~domain_mgr:(Eio.Stdenv.domain_mgr env) ~domains:(domains ~dev parallelism) ~tick:(Float.min 1. (Float.max 0.005 (timeout /. 20.))) ~clock ~places:(Eio.Semaphore.make max_conns)
           ~stop:(Drain.stopped drain) ~on_error:connection_failed ~on_trouble sockets
       in
       Eio.Fiber.fork ~sw (fun () -> Eio.Fiber.first accept (fun () -> Eio.Promise.await quiet));

@@ -37,7 +37,7 @@ let%test_unit "a server behind such a proxy" =
   let ask first =
     Eio.Switch.run @@ fun sw ->
     let ours, theirs = Eio_unix.Net.socketpair_stream ~sw () in
-    Eio.Fiber.fork ~sw (fun () -> Connection.serve dispatch ~proxied:true ours (`Unix ""); Eio.Flow.close ours);
+    Eio.Fiber.fork ~sw (fun () -> Support.connection dispatch ~proxied:true ours (`Unix ""); Eio.Flow.close ours);
     Eio.Flow.copy_string (first ^ "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n") theirs;
     try Eio.Buf_read.take_all (Eio.Buf_read.of_flow theirs ~max_size:10_000) with Eio.Io _ -> ""
   in

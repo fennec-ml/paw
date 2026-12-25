@@ -7,7 +7,6 @@
 
     {!Server} runs it for each connection that a {!Websocket} paw has upgraded:
     {[
-      let peer = Peer.watched ~sw ~timeout socket in
       Eio.Buf_write.with_flow (Peer.flow peer) @@ fun w ->
       Ws_connection.serve ~sw ~clock ~came:(fun () -> Peer.came peer) ~compressed:`No ~failed:(fun e _ -> prerr_endline (Printexc.to_string e)) r w (fun ch -> ch.send "hello")
     ]} *)

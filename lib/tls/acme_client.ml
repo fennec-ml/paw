@@ -2,7 +2,7 @@
    mirage-crypto and x509. *)
 
 let b64url s = Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet s
-let sha256 s = Digestif.SHA256.(to_raw_string (digest_string s))
+let sha256 = Sha256.digest
 
 (* a number as RFC 7518 has it: its bytes, the highest one first, and no more than it needs *)
 let z_octets z =

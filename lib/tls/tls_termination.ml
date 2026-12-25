@@ -1,6 +1,8 @@
 (* Certificates that somebody has, as the TLS library wants them. *)
 
-type t = Tls.Config.server
+type t = Paw_tls.Config.server
+
+let config t = t
 type chain = X509.Certificate.t list * X509.Private_key.t
 
 let random = lazy (Mirage_crypto_rng_unix.use_default ())
@@ -14,7 +16,7 @@ let chain_of_pem ~cert ~key =
 let server_of_chains chains =
   Lazy.force random;
   let certificates = match chains with [] -> failwith "TLS: there is no certificate" | [ one ] -> `Single one | several -> `Multiple several in
-  ok "the certificate and its key" (Tls.Config.server ~ciphers:Tls_ciphers.ours ~alpn_protocols:[ "h2"; "http/1.1" ] ~certificates ())
+  ok "the certificate and its key" (Paw_tls.Config.server ~ciphers:Tls_ciphers.ours ~alpn_protocols:[ "h2"; "http/1.1" ] ~certificates ())
 
 let of_pem ~cert ~key = server_of_chains [ chain_of_pem ~cert ~key ]
 let of_file path = In_channel.with_open_bin path In_channel.input_all

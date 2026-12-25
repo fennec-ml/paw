@@ -576,6 +576,53 @@ let send_application_data st css =
     Some (send_records st data)
   end
 
+(* PAW: what follows is new. [send_application_data] makes some copies of all that is sent, each of them a string of its own that the
+   garbage collector has to deal with, which takes longer than to encrypt it. This makes none. *)
+let most_of_a_record = 1 lsl 14
+
+(* what a record has besides: the header, the nonce of TLS 1.2 or the type of 1.3, and the tag *)
+let room_beside = 5 + 8 + 16
+
+(* nothing else runs between the filling and the encrypting *)
+let plain = Domain.DLS.new_key (fun () -> Bytes.create (most_of_a_record + 1))
+
+let send_application_data_into st first ~len text ~from out =
+  let total = len + String.length text in
+  if from < 0 || len < 0 || len > Bytes.length first || from > total then invalid_arg "Tls: send_application_data_into";
+  match st.encryptor, st.handshake.protocol_version with
+  | Some { cipher_st = AEAD c ; sequence }, ((`TLS_1_2 | `TLS_1_3) as version)
+    when not st.write_closed && hs_can_handle_appdata st.handshake ->
+    let plain = Domain.DLS.get plain and is_1_3 = version = `TLS_1_3 in
+    let tag = Crypto.tag_len c.cipher in
+    let rec records from at sequence =
+      let n = min most_of_a_record (total - from) in
+      if n = 0 || at + n + room_beside > Bytes.length out then (from, at, sequence)
+      else begin
+        let of_first = max 0 (min n (len - from)) in
+        Bytes.blit first (min from len) plain 0 of_first;
+        Bytes.blit_string text (max 0 (from - len)) plain of_first (n - of_first);
+        let ty = Packet.content_type_to_int Packet.APPLICATION_DATA in
+        let inner = if is_1_3 then begin Bytes.set_uint8 plain n ty; n + 1 end else n in
+        let explicit = if c.explicit_nonce && not is_1_3 then 8 else 0 in
+        let nonce =
+          if explicit > 0 then c.nonce ^ Crypto.sequence_buf sequence else Crypto.aead_nonce c.nonce sequence
+        and adata =
+          if is_1_3 then Crypto.adata_1_3 (inner + tag)
+          else Crypto.pseudo_header sequence Packet.APPLICATION_DATA (pair_of_tls_version version) n
+        in
+        Bytes.set_uint8 out at ty;
+        Bytes.set_uint16_be out (at + 1) 0x0303;
+        Bytes.set_uint16_be out (at + 3) (explicit + inner + tag);
+        if explicit > 0 then Bytes.set_int64_be out (at + 5) sequence;
+        let body = at + 5 + explicit in
+        Crypto.encrypt_aead_into ~cipher:c.cipher ~key:c.cipher_secret ~nonce ~adata (Bytes.unsafe_to_string plain) out ~dst_off:body inner;
+        records (from + n) (body + inner + tag) (Int64.succ sequence)
+      end
+    in
+    let from, used, sequence = records from 0 sequence in
+    `Sealed ({ st with encryptor = Some { cipher_st = AEAD c ; sequence } }, from, used)
+  | _ -> `Not_this_way
+
 let send_close_notify st =
   let st = { st with write_closed = true } in
   send_records st [Alert.close_notify]

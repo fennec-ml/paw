@@ -1,0 +1,12 @@
+(include_subdirs no)
+
+; What the processor has instructions for. A library of its own since both paw and the one for TLS in vendor/ need it.
+(library
+ (name paw_crypto)
+ (package paw)
+ (wrapped false)
+ (modes byte native)
+ (libraries digestif)
+ (foreign_stubs
+  (language c)
+  (names gcm_stubs sha256_stubs)))

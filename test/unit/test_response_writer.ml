@@ -12,7 +12,7 @@ let answered_ ?(meth = Http.GET) ?(version = "HTTP/1.1") ?(headers = []) ?(statu
   end in
   let flow = Eio.Resource.T ((), Eio.Flow.Pi.sink (module Wire)) in
   let req = Http.make_request ~meth ~path:"/" ~version ~headers () and resp = { Http.status; headers = [ ("x-own", "1") ]; body = "" } in
-  let ended = Eio.Buf_write.with_flow flow (fun w -> stream w flow ~fs:(Eio.Stdenv.fs env) ~req ~resp ~keep_alive:true ~sent of_) in
+  let ended = (let w = Out.make (fun buffer ~len text -> Eio.Flow.write flow [ Cstruct.of_bytes buffer ~len; Cstruct.of_string text ]) in let ended = stream w flow ~fs:(Eio.Stdenv.fs env) ~req ~resp ~keep_alive:true ~sent of_ in Out.flush w; ended) in
   (Buffer.contents wire, ended, !sent)
 
 let sent_ ?meth ?version ?status ?meanwhile of_ = let wire, (_, ended), sent = answered_ ?meth ?version ?status ?meanwhile of_ in (wire, ended, sent)
@@ -24,7 +24,7 @@ let body_ wire =
 let head_has_ line wire = List.mem line (String.split_on_char '\n' wire |> List.map String.trim)
 
 let%test "neither a value nor a name of a header begins another one" =
-  let header k v = let b = Buffer.create 100 in Eio_main.run (fun _ -> Eio.Buf_write.with_flow (Eio.Flow.buffer_sink b) (fun w -> put_header w k v)); Buffer.contents b in
+  let header k v = let b = Buffer.create 100 in let w = Out.make (fun buffer ~len text -> Buffer.add_subbytes b buffer 0 len; Buffer.add_string b text) in put_headers w [ (k, v) ]; Out.flush w; Buffer.contents b in
   header "x-tag" "a\r\nset-cookie: b" = "x-tag: a  set-cookie: b\r\n"
   && header "x-a: b\r\nset-cookie" "c" = "x-a--b--set-cookie: c\r\n"
 

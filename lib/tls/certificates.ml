@@ -1,7 +1,7 @@
 (* The life of certificates that an authority gives for a while. Each name has one of its own and is looked after by itself, so that one
    that cannot be checked keeps no other from its certificate. *)
 
-type held = { pem : string; config : Tls.Config.server; from : float; until : float }
+type held = { pem : string; config : Tls_termination.t; from : float; until : float }
 
 type site = {
   name : string;

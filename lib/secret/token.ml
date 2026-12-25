@@ -18,7 +18,7 @@ let same a b =
     !differ = 0
   end
 
-let mac ~secret text = Digestif.SHA256.(to_raw_string (hmac_string ~key:secret text))
+let mac ~secret text = Sha256.hmac ~key:secret text
 
 (* "text.mac", or "text.until.mac" *)
 let sign ~secret ?valid_for text =

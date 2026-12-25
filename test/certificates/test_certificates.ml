@@ -51,12 +51,12 @@ let ask world ?over ~port ~host path =
     Eio.Flow.copy_string (Printf.sprintf "GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n" path host) flow;
     Eio.Flow.read_all flow
   in
-  match over with None -> ask flow | Some client -> ask (Tls_eio.client_of_flow client ~host:(Domain_name.host_exn (Domain_name.of_string_exn host)) flow)
+  match over with None -> ask flow | Some client -> ask (Paw_tls.Tls_eio.client_of_flow client ~host:(Domain_name.host_exn (Domain_name.of_string_exn host)) flow)
 
 (* Only what the authority has signed for this name is good enough. *)
 let visit world server host =
   let trusts = X509.Authenticator.chain_of_trust ~time:(fun () -> Some (Ptime_clock.now ())) [ world.authority.itself ] in
-  let client = Result.get_ok (Tls.Config.client ~authenticator:trusts ()) in
+  let client = Result.get_ok (Paw_tls.Config.client ~authenticator:trusts ()) in
   match ask world ~over:client ~port:server.https ~host "/hello" with
   | answer -> if String.ends_with ~suffix:"hello over https" answer then Ok () else Error answer
   | exception (Eio.Cancel.Cancelled _ as e) -> raise e

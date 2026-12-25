@@ -36,7 +36,7 @@ val keep : sw:Eio.Switch.t -> t -> unit
 
 (** For a connection of somebody who wants this name. Who wants none, or one that nobody knows here, gets the one for the first name.
     While one is being ordered this waits for it. [None] when there is none. Every domain may call it. *)
-val certificate : t -> string option -> Tls.Config.server option
+val certificate : t -> string option -> Tls_termination.t option
 
 (** What the authority wants to see at [http://HOST/.well-known/acme-challenge/TOKEN] while a certificate for that host is ordered, by
     this process or by another one with the same store. *)

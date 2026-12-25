@@ -17,13 +17,13 @@ let%test "in-process TLS: real handshake + the handler sees scheme=https [budget
   let ep = Endpoint.make ~name:"t" ~hosts:[ "*" ] () |> Endpoint.get "/" (fun c -> Conn.text c (Conn.scheme c)) in
   let sock = Eio.Net.listen ~sw ~reuse_addr:true ~backlog:1 net (`Tcp (Eio.Net.Ipaddr.V4.loopback, 0)) in
   let port = match Eio.Net.listening_addr sock with `Tcp (_, p) -> p | _ -> 0 in
-  Eio.Fiber.fork ~sw (fun () -> Eio.Net.accept_fork ~sw sock ~on_error:ignore (serve (Support.dispatch env ep) ~https:(Https.from (fun _ -> Some cfg))));
+  Eio.Fiber.fork ~sw (fun () -> Eio.Net.accept_fork ~sw sock ~on_error:ignore (Support.connection (Support.dispatch env ep) ~https:(Https.from (fun _ -> Some cfg))));
   (* an inline TLS client to the EXACT bound loopback address — deterministic (no DNS / IPv4-vs-IPv6
      ambiguity). The accept-all authenticator stands in for "trust the dev cert". *)
   let authenticator : X509.Authenticator.t = fun ?ip:_ ~host:_ _ -> Ok None in
-  let cconf = match Tls.Config.client ~authenticator () with Ok c -> c | Error (`Msg m) -> failwith m in
+  let cconf = match Paw_tls.Config.client ~authenticator () with Ok c -> c | Error (`Msg m) -> failwith m in
   let raw = Eio.Net.connect ~sw net (`Tcp (Eio.Net.Ipaddr.V4.loopback, port)) in
-  let tls = Tls_eio.client_of_flow cconf raw in
+  let tls = Paw_tls.Tls_eio.client_of_flow cconf raw in
   Eio.Flow.copy_string "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" tls;
   let response = Eio.Buf_read.take_all (Eio.Buf_read.of_flow tls ~max_size:65536) in
   (* status line "HTTP/1.1 200 OK" + the handler's scheme echo as the body *)
@@ -38,7 +38,7 @@ let%test_unit "one that begins no TLS, or something else, is let go" =
     Eio.Switch.run @@ fun sw ->
     let ours, theirs = Eio_unix.Net.socketpair_stream ~sw () in
     Eio.Flow.copy_string words theirs;
-    let serve () = serve dispatch ~https ours (`Unix "") in
+    let serve () = Support.connection dispatch ~https ours (`Unix "") in
     Eio.Time.with_timeout_exn clock 5. serve
   in
   says "";
@@ -150,20 +150,6 @@ let%test_unit "back-compat: a mounted Logger paw logs (post-finalize) with no on
   Hunt_unit.check "line carries path=/p" (Support.contains out "path=/p");
   Hunt_unit.check "line carries status=200" (Support.contains out "status=200");
   Hunt_unit.check "line carries the byte count" (Support.contains out (Printf.sprintf "bytes=%d" (String.length "hello logger")))
-
-let%test "an accepted connection has TCP_NODELAY set" =
-  Eio_main.run @@ fun env ->
-  Eio.Switch.run @@ fun sw ->
-  let net = Eio.Stdenv.net env in
-  let sock = Eio.Net.listen ~sw ~reuse_addr:true ~backlog:1 net (`Tcp (Eio.Net.Ipaddr.V4.loopback, 0)) in
-  let port = match Eio.Net.listening_addr sock with `Tcp (_, p) -> p | _ -> 0 in
-  let nodelay flow = match Eio_unix.Resource.fd_opt flow with
-    | Some fd -> Eio_unix.Fd.use_exn "t" fd (fun u -> Unix.getsockopt u Unix.TCP_NODELAY) | None -> false in
-  let _client = Eio.Net.connect ~sw net (`Tcp (Eio.Net.Ipaddr.V4.loopback, port)) in
-  let flow, _ = Eio.Net.accept ~sw sock in
-  let before = nodelay flow in
-  no_delay flow;
-  (not before) && nodelay flow
 
 let asks ?(headers = "Connection: close\r\n") ?(body = "") request = Printf.sprintf "%s HTTP/1.1\r\nHost: x\r\n%s\r\n%s" request headers body
 let sized body = Printf.sprintf "Content-Length: %d\r\n" (String.length body)

@@ -118,10 +118,10 @@ let explained { connection; name; _ } use =
   | result -> result
   | exception (End_of_file | Eio.Io (Eio.Net.E (Connection_reset _), _)) when connection.lost <> None -> say name "has ended the connection"
   | exception (Eio.Io _ as e) when connection.lost <> None -> say name "cannot be reached any more: %s" (because e)
-  | exception Tls_eio.Tls_failure (`Error (`AuthenticationFailure why)) ->
+  | exception Paw_tls.Tls_eio.Tls_failure (`Error (`AuthenticationFailure why)) ->
     say name "has a certificate that is not accepted: %s" (Format.asprintf "%a" X509.Validation.pp_validation_error why)
-  | exception Tls_eio.Tls_failure why -> say name "speaks no TLS that is understood here: %s" (Tls.Engine.string_of_failure why)
-  | exception Tls_eio.Tls_alert why -> say name "does not go on with TLS: %s" (Tls.Packet.alert_type_to_string why)
+  | exception Paw_tls.Tls_eio.Tls_failure why -> say name "speaks no TLS that is understood here: %s" (Paw_tls.Engine.string_of_failure why)
+  | exception Paw_tls.Tls_eio.Tls_alert why -> say name "does not go on with TLS: %s" (Paw_tls.Packet.alert_type_to_string why)
 
 let connect_ ?sleep ~net ?patience ?public ~host ~port use =
   Eio.Switch.run @@ fun sw ->
@@ -161,11 +161,11 @@ let secure ?authenticator t =
     (fun first ->
       let begins = Cstruct.get_char first 0 in
       if begins <> handshake && begins <> alert then fail t "speaks no TLS here: it begins with %S" (Cstruct.to_string first ~len:(min 40 (Cstruct.length first))));
-  let config ?ip () = match Tls.Config.client ~ciphers:Tls_ciphers.ours ~authenticator ?ip () with Ok config -> config | Error (`Msg why) -> failwith ("TLS: " ^ why) in
+  let config ?ip () = match Paw_tls.Config.client ~ciphers:Tls_ciphers.ours ~authenticator ?ip () with Ok config -> config | Error (`Msg why) -> failwith ("TLS: " ^ why) in
   let begun =
     match (Ipaddr.of_string t.host, Result.bind (Domain_name.of_string t.host) Domain_name.host) with
-    | Ok ip, _ -> Tls_eio.client_of_flow (config ~ip ()) t.flow
-    | _, Ok host -> Tls_eio.client_of_flow (config ()) ~host t.flow
+    | Ok ip, _ -> Paw_tls.Tls_eio.client_of_flow (config ~ip ()) t.flow
+    | _, Ok host -> Paw_tls.Tls_eio.client_of_flow (config ()) ~host t.flow
     | _, Error (`Msg why) -> fail t "has no name that a certificate could be for: %s" why
   in
   { t with flow = (begun :> flow) }

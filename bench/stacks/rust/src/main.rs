@@ -16,6 +16,14 @@ async fn user(id: web::Path<String>) -> HttpResponse {
     HttpResponse::Ok().content_type("text/plain").body(id.into_inner())
 }
 
+async fn page(text: web::Data<web::Bytes>) -> HttpResponse {
+    HttpResponse::Ok().content_type("text/html").body(web::Bytes::clone(&text))
+}
+
+async fn echo(body: web::Bytes) -> HttpResponse {
+    HttpResponse::Ok().content_type("text/plain").body(body)
+}
+
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
     let port: u16 = std::env::var("PORT")
@@ -26,8 +34,13 @@ async fn main() -> std::io::Result<()> {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
-    HttpServer::new(|| {
+    let lines: String = (0..400).map(|i| format!("<li>This is line {i} of a page</li>\n")).collect();
+    let text = web::Bytes::from(lines);
+    HttpServer::new(move || {
         App::new()
+            .app_data(web::Data::new(text.clone()))
+            .route("/page", web::get().to(page))
+            .route("/echo", web::post().to(echo))
             .route("/plaintext", web::get().to(plaintext))
             .route("/json", web::get().to(json))
             .route("/user/{id}", web::get().to(user))

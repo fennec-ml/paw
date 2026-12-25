@@ -3,7 +3,7 @@
     {[
       match Ws_handshake.answer ~host req with
       | Ok { headers; _ } -> print_endline (String.concat ", " (List.map fst headers))
-      | Error resp -> Response_writer.whole w resp ~keep_alive:false
+      | Error resp -> Response_writer.whole wire resp ~keep_alive:false
     ]} *)
 
 (** What was agreed on: see {!Ws_connection.serve}. *)

@@ -81,7 +81,7 @@ let sent_ parts =
         n
   end in
   let r = Eio.Buf_read.of_flow (Eio.Resource.T (ref parts, Eio.Flow.Pi.source (module Client))) ~max_size:(16 * 1024 * 1024) in
-  let request = read_ ~patience:{ Patience.timeout = timeout 30.; seconds = 30.; now } r in
+  let request = read_ ~patience:(Patience.make (timeout 30.) ~seconds:30. ~now) r in
   let what = match request with Req body -> `Request (String.length body) | Conn_eof -> `End | Too_slow _ -> `Too_slow | Bad_request _ | Too_large _ -> `Bad in
   (what, now ())
 

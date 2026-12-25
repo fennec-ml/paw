@@ -9,7 +9,7 @@
 (source
  (github fennec-ml/paw))
 
-(license MIT)
+(license MIT BSD-2-Clause)
 
 (authors "Anonyfox")
 
@@ -42,9 +42,15 @@
    (>= 1.2))
   (eio_main
    (>= 1.2))
+  (fmt
+   (>= 0.8.7))
   (ipaddr
    (>= 5.6.0))
+  (logs
+   (>= 0.7.0))
   (mirage-crypto
+   (>= 2.0.1))
+  (mirage-crypto-ec
    (>= 2.0.1))
   (mirage-crypto-pk
    (>= 2.0.1))
@@ -52,14 +58,12 @@
    (>= 2.0.1))
   (mtime
    (>= 2.1.0))
+  (ohex
+   (>= 0.2.0))
   (optint
    (>= 0.3.0))
   (ptime
    (>= 1.2.0))
-  (tls
-   (>= 2.1.5))
-  (tls-eio
-   (>= 2.1.5))
   (x509
    (>= 1.2.0))
   (zarith

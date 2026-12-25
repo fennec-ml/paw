@@ -134,6 +134,12 @@ val handshake_in_progress : state -> bool
     session is not ready it is [None]. *)
 val send_application_data : state -> string list -> (state * string) option
 
+(** PAW: the same as {!send_application_data}, but into [out]: as many records as there is room for, of the first [len] bytes of a buffer
+    and then a text, beginning with byte [from] of both together. Says up to where that came, and how much of [out] it is. A record is of
+    up to 16 KB, and has up to 29 bytes besides. [`Not_this_way] if the cipher is one of the old ones, or the session is not ready. *)
+val send_application_data_into :
+  state -> bytes -> len:int -> string -> from:int -> bytes -> [ `Sealed of state * int * int | `Not_this_way ]
+
 (** [send_close_notify tls] is [tls' * out] where [tls'] is the new
     tls state, and out the (possible encrypted) close notify alert. *)
 val send_close_notify     : state -> state * string

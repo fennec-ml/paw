@@ -6,10 +6,10 @@
 open Eio.Std
 
 (** [Tls_alert] exception received from the other endpoint *)
-exception Tls_alert   of Tls.Packet.alert_type
+exception Tls_alert   of Packet.alert_type
 
 (** [Tls_failure] exception while processing incoming data *)
-exception Tls_failure of Tls.Engine.failure
+exception Tls_failure of Engine.failure
 
 type t = [ `Tls | Eio.Flow.two_way_ty | Eio.Resource.close_ty ] r
 
@@ -26,7 +26,7 @@ type t = [ `Tls | Eio.Flow.two_way_ty | Eio.Resource.close_ty ] r
 
     @raise End_of_file if the peer closes before the handshake completes. *)
 val server_of_flow :
-  Tls.Config.server ->
+  Config.server ->
   [> Eio.Flow.two_way_ty | Eio.Resource.close_ty] r -> t
 
 (** [client_of_flow client ~host ~ip fd] is [t], after client-side
@@ -40,7 +40,7 @@ val server_of_flow :
 
     @raise End_of_file if the peer closes before the handshake completes. *)
 val client_of_flow :
-  Tls.Config.client -> ?host:[ `host ] Domain_name.t -> ?ip:Ipaddr.t ->
+  Config.client -> ?host:[ `host ] Domain_name.t -> ?ip:Ipaddr.t ->
   [> Eio.Flow.two_way_ty | Eio.Resource.close_ty] r -> t
 
 (** {2 Control of TLS features} *)
@@ -53,7 +53,7 @@ val client_of_flow :
 val reneg :
   ?authenticator:X509.Authenticator.t ->
   ?acceptable_cas:X509.Distinguished_name.t list ->
-  ?cert:Tls.Config.own_cert ->
+  ?cert:Config.own_cert ->
   ?drop:bool ->
   t -> unit
 
@@ -64,4 +64,4 @@ val key_update : ?request:bool -> t -> unit
 
 (** [epoch t] returns [epoch], which contains information of the
     active session. *)
-val epoch : t -> (Tls.Core.epoch_data, unit) result
+val epoch : t -> (Core.epoch_data, unit) result

@@ -7,19 +7,9 @@ module Sem = Http_semantics
 let worthwhile = 1024
 
 (* One that is the same for the same bytes, and hardly ever for others. It is no protection against somebody who looks for two that have
-   the same: that would only make their own page look unchanged to themselves. Eight bytes at a time. *)
-let body_etag body =
-  let prime = 0x100000001b3 and n = String.length body in
-  let mix h word = (h lxor word) * prime in
-  let rec words h i =
-    if i + 8 > n then rest h i
-    else
-      let word = String.get_int64_ne body i in
-      let h = mix h (Int64.to_int word) in
-      words (h lxor (h lsr 32) lxor Int64.to_int (Int64.shift_right_logical word 63)) (i + 8)
-  and rest h i = if i = n then h else rest (mix h (Char.code (String.unsafe_get body i))) (i + 1) in
-  let h = mix (words 0x1000000000000077 0) n in
-  Printf.sprintf "W/\"%x\"" ((h lxor (h lsr 31)) land max_int)
+   the same: that would only make their own page look unchanged to themselves. *)
+external hash : string -> int = "paw_hash" [@@noalloc]
+let body_etag body = String.concat "" [ "W/\""; Digits.hex (hash body); "\"" ]
 
 (* a paw may have said already what an answer depends on, as CORS does with the origin *)
 let varies_by_encoding headers =
@@ -73,6 +63,6 @@ let finalize ?(now = 0.) ~(req : H.request) resp =
         | Deflate -> (Gzip.deflate body, ("Content-Encoding", "deflate") :: headers)
         | Identity | Brotli -> (body, headers)
       in
-      { H.status; headers = Headers.put headers "Content-Length" (string_of_int (String.length body)); body = (if req.meth = H.HEAD then "" else body) }
+      { H.status; headers = Headers.put headers "Content-Length" (Digits.decimal (String.length body)); body = (if req.meth = H.HEAD then "" else body) }
     end
   end

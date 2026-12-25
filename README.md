@@ -76,18 +76,23 @@ all settings, and [examples](examples) has nine whole programs, from a chat to a
 
 ## How fast
 
-Requests per second on an Apple M5 with ten cores, which the load shares with the server, each server in its usual form:
+Requests per second on Linux, where each server has one core and 32 clients:
 
-| | a short text | as a browser asks | 16 at once on a connection | HTTP/2, 100 at once |
-|---|--:|--:|--:|--:|
-| Rust, actix-web | 117 000 | 133 000 | 1 745 000 | 905 000 |
-| **paw** | 102 000 | 112 000 | 963 000 | 938 000 |
-| Go, net/http | 122 000 | 113 000 | 311 000 | 201 000 |
-| Node.js, Fastify | 110 000 | 116 000 | 293 000 | |
-| Elixir, Bandit | 108 000 | 86 000 | 180 000 | 98 000 |
+| | a short text | a page of 14 KB | 16 at once on a connection | HTTPS, a short text | HTTPS, the page |
+|---|--:|--:|--:|--:|--:|
+| **paw** | 379 000 | 246 000 | 1 316 000 | 273 000 | 130 000 |
+| Go, net/http | 222 000 | 137 000 | 258 000 | 164 000 | 87 000 |
+| Node.js, Fastify | 141 000 | 97 000 | 204 000 | 85 000 | 55 000 |
 
-In the first two columns all of them wait for the system most of the time, and differences of a tenth mean nothing. The others show what a server costs by itself. Paw makes an
-`ETag` for each answer meanwhile, which the others do not. [bench](bench) has the programs, and says how to run them.
+And with more cores, the short text for 128 clients:
+
+| | 1 core | 2 cores | 4 cores |
+|---|--:|--:|--:|
+| **paw** | 390 000 | 657 000 | 994 000 |
+| Go, net/http | 216 000 | 281 000 | 272 000 |
+
+A single client that waits for each answer gets as many from paw as from Go, since both wait for the network then. Paw makes an `ETag` for each answer meanwhile, which the others do not. This was in a
+container on an Apple M5; [bench/stacks](bench/stacks) has the programs, more numbers, also beside Rust, and what was not measured.
 
 ## OCaml and systems
 
@@ -95,4 +100,4 @@ OCaml 5.2 or later, on Linux and macOS. [doc/design.md](doc/design.md) says how 
 
 ## License
 
-MIT
+MIT. The copy of the library tls in [vendor/tls](vendor/tls) has [one of its own](vendor/tls/LICENSE.md), BSD-2-Clause.

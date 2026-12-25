@@ -2,7 +2,7 @@
    development one that it makes for itself. *)
 
 type t = {
-  certificate : string option -> Tls.Config.server option;
+  certificate : string option -> Tls_termination.t option;
   proof : host:string -> token:string -> string option;
   keep : sw:Eio.Switch.t -> unit;
   ordered : bool; (* an authority looks at the port of plain HTTP *)

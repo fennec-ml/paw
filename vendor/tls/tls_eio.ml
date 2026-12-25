@@ -2,8 +2,8 @@ open Eio.Std
 
 module Flow = Eio.Flow
 
-exception Tls_alert   of Tls.Packet.alert_type
-exception Tls_failure of Tls.Engine.failure
+exception Tls_alert   of Packet.alert_type
+exception Tls_failure of Engine.failure
 
 type Eio.Exn.Backend.t += Tls_socket_closed
 let () = Eio.Exn.Backend.register_pp (fun f -> function
@@ -20,9 +20,9 @@ module Raw = struct
      a regular [result] type here. *)
   type t = {
     flow           : [Flow.two_way_ty | Eio.Resource.close_ty] r;
-    mutable state  : [ `Active of Tls.Engine.state
-                     | `Read_closed of Tls.Engine.state
-                     | `Write_closed of Tls.Engine.state
+    mutable state  : [ `Active of Engine.state
+                     | `Read_closed of Engine.state
+                     | `Write_closed of Engine.state
                      | `Closed
                      | `Error of exn ] ;
     mutable linger : Cstruct.t option ;
@@ -61,7 +61,7 @@ module Raw = struct
   let rec read_react t =
 
     let handle tls buf =
-      match Tls.Engine.handle_tls tls buf with
+      match Engine.handle_tls tls buf with
       | Ok (state', eof, `Response resp, `Data data) ->
           let state' = inject_state state' t.state in
           let state' = Option.(value ~default:state' (map (fun `Eof -> half_close state' `read) eof)) in
@@ -119,7 +119,7 @@ module Raw = struct
     | `Write_closed _ | `Closed -> raise (Eio.Net.err (Connection_reset Tls_socket_closed))
     | `Active tls | `Read_closed tls ->
         let css = List.map Cstruct.to_string css in
-        match Tls.Engine.send_application_data tls css with
+        match Engine.send_application_data tls css with
         | Some (tls, tlsdata) ->
             ( t.state <- inject_state tls t.state ; write_t t tlsdata )
         | None -> invalid_arg "tls: write: socket not ready"
@@ -144,7 +144,7 @@ module Raw = struct
     in
     match t.state with
     | `Active tls | `Read_closed tls | `Write_closed tls
-      when not (Tls.Engine.handshake_in_progress tls) ->
+      when not (Engine.handshake_in_progress tls) ->
         t
     | _ ->
         let cs = read_react t in
@@ -155,7 +155,7 @@ module Raw = struct
     | `Error err  -> raise err
     | `Closed | `Read_closed _ | `Write_closed _ -> invalid_arg "tls: closed socket"
     | `Active tls ->
-        match Tls.Engine.reneg ?authenticator ?acceptable_cas ?cert tls with
+        match Engine.reneg ?authenticator ?acceptable_cas ?cert tls with
         | None -> invalid_arg "tls: can't renegotiate"
         | Some (tls', buf) ->
            if drop then t.linger <- None ;
@@ -168,8 +168,8 @@ module Raw = struct
     | `Error err  -> raise err
     | `Write_closed _ | `Closed -> invalid_arg "tls: closed socket"
     | `Active tls | `Read_closed tls ->
-      match Tls.Engine.key_update ?request tls with
-      | Error f -> Fmt.invalid_arg "tls: can't update key: %a" Tls.Engine.pp_failure f
+      match Engine.key_update ?request tls with
+      | Error f -> Fmt.invalid_arg "tls: can't update key: %a" Engine.pp_failure f
       | Ok (tls', buf) ->
         t.state <- inject_state tls' t.state ;
         write_t t buf
@@ -179,14 +179,14 @@ module Raw = struct
     | `Send | `All ->
       match t.state with
       | `Active tls | `Read_closed tls ->
-        let tls', buf = Tls.Engine.send_close_notify tls in
+        let tls', buf = Engine.send_close_notify tls in
         t.state <- inject_state tls' (half_close t.state `write) ;
         write_t t buf
       | _ -> ()
 
   let server_of_flow config flow =
     drain_handshake {
-      state    = `Active (Tls.Engine.server config) ;
+      state    = `Active (Engine.server config) ;
       flow     = (flow :> [Flow.two_way_ty | Eio.Resource.close_ty] r) ;
       linger   = None ;
       recv_buf = Cstruct.create 4096
@@ -194,12 +194,12 @@ module Raw = struct
 
   let client_of_flow config ?host ?ip flow =
     let config =
-      Option.value ~default:config (Option.map (Tls.Config.peer config) host)
+      Option.value ~default:config (Option.map (Config.peer config) host)
     in
     let config' =
-      Option.value ~default:config (Option.map (Tls.Config.ip config) ip)
+      Option.value ~default:config (Option.map (Config.ip config) ip)
     in
-    let (tls, init) = Tls.Engine.client config' in
+    let (tls, init) = Engine.client config' in
     let t = {
       state    = `Active tls ;
       flow     = (flow :> [Flow.two_way_ty | Eio.Resource.close_ty] r);
@@ -212,7 +212,7 @@ module Raw = struct
 
   let epoch t =
     match t.state with
-    | `Active tls | `Read_closed tls | `Write_closed tls -> Tls.Engine.epoch tls
+    | `Active tls | `Read_closed tls | `Write_closed tls -> Engine.epoch tls
     | `Closed | `Error _ -> Error ()
 
   let copy t ~src = Eio.Flow.Pi.simple_copy ~single_write t ~src
@@ -250,7 +250,7 @@ let epoch (t:t) = Raw.epoch (raw t)
 let () =
   Printexc.register_printer (function
       | Tls_alert typ ->
-        Some ("TLS alert from peer: " ^ Tls.Packet.alert_type_to_string typ)
+        Some ("TLS alert from peer: " ^ Packet.alert_type_to_string typ)
       | Tls_failure f ->
-        Some ("TLS failure: " ^ Tls.Engine.string_of_failure f)
+        Some ("TLS failure: " ^ Engine.string_of_failure f)
       | _ -> None)

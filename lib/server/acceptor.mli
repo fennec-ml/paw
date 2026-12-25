@@ -5,11 +5,13 @@
 
     {[
       let places = Eio.Semaphore.make 10_000 in
-      Acceptor.run ~domain_mgr ~domains:4 ~clock ~places ~stop ~on_error ~on_trouble [ (door, fun flow address -> Connection.serve dispatch (flow :> Peer.socket) address) ]
+      Acceptor.run ~domain_mgr ~domains:4 ~tick:1. ~clock ~places ~stop ~on_error ~on_trouble [ (door, fun flow address -> Connection.serve dispatch (flow :> Peer.socket) address) ]
     ]} *)
 
-(** Returns when it was told to stop and all connections have ended. Every domain takes from every socket, each with what it does with
+(** Returns when it was told to stop and all connections have ended. Every domain takes from every socket, and
+    gives the connection to the domain that has the fewest. With each socket comes what it does with
     a connection and the address that it comes from; one of IPv4 is told as such, whichever socket it came to.
+    @param tick see {!Poller.run}
     @param places are shared by all that accept with them, one for each connection. While all are taken nobody is accepted, and
     whoever comes waits in the kernel's queue.
     @param on_error what one connection has raised
@@ -17,10 +19,11 @@
 val run :
   domain_mgr:_ Eio.Domain_manager.t ->
   domains:int ->
-  clock:float Eio.Time.clock_ty Eio.Resource.t ->
+  tick:float ->
+  clock:_ Eio.Time.clock ->
   places:Eio.Semaphore.t ->
   stop:unit Eio.Promise.t ->
   on_error:(exn -> unit) ->
   on_trouble:(exn -> unit) ->
-  ([> 'tag Eio.Net.listening_socket_ty ] Eio.Resource.t * ('tag Eio.Net.stream_socket_ty Eio.Resource.t -> Eio.Net.Sockaddr.stream -> unit)) list ->
+  ([> [ `Generic | `Unix ] Eio.Net.listening_socket_ty ] Eio.Resource.t * ([ `Generic | `Unix ] Eio.Net.stream_socket_ty Eio.Resource.t -> Eio.Net.Sockaddr.stream -> Poller.step)) list ->
   unit

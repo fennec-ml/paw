@@ -80,6 +80,7 @@ let send_pieces out ~(req : Http.request) ~(resp : Http.response) ~head ~sent ~c
       out.last ()
     end;
     Whole
+  | exception Peer.Gone -> raise Peer.Gone
   | exception e ->
     let why = Access.failure e (Printexc.get_raw_backtrace ()) in
     Eio.Fiber.check (); (* the client is gone *)

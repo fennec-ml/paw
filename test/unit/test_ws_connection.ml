@@ -12,10 +12,11 @@ let serving_ ?ping_every ?(compressed = `No) ?(failed = ignore) ?protocol ?max_m
     Eio.Fiber.fork_daemon ~sw:outer (fun () ->
         (try
            Eio.Switch.run @@ fun sw ->
-           let peer = Peer.watched ~sw ~timeout:Eio.Time.Timeout.none server in
+           ignore @@ Peer.with_ ~patience:Patience.none server @@ fun peer ->
            Eio.Buf_write.with_flow (Peer.flow peer) @@ fun w ->
            let r = Eio.Buf_read.of_flow (Peer.flow peer) ~max_size:max_int in
-           serve ~sw ~clock ~came:(fun () -> Peer.came peer) ?ping_every ?protocol ?max_message ~compressed ~failed:(fun e _ -> failed e) r w setup
+           serve ~sw ~clock ~came:(fun () -> Peer.came peer) ?ping_every ?protocol ?max_message ~compressed ~failed:(fun e _ -> failed e) r w setup;
+           Poller.Over
          with Peer.Gone -> ());
         Eio.Resource.close server;
         Eio.Promise.resolve tell_over ();

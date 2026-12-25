@@ -1,7 +1,7 @@
 (** What a protocol does with a request that is answered: the last of the paws, the sending and the log are the same for each.
 
     {[
-      let whole = Response_writer.whole w ~keep_alive and stream = Response_writer.stream w flow ~fs ~keep_alive in
+      let whole = Response_writer.whole wire ~keep_alive and stream = Response_writer.stream wire flow ~fs ~keep_alive in
       if Answer.send dispatch conn ~whole ~stream then next () else close ()
     ]} *)
 

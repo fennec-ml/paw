@@ -230,7 +230,7 @@ let%test_unit "one with TLS is kept as well, for whoever trusts the same [budget
   let door = Eio.Net.listen ~sw ~reuse_addr:true ~backlog:5 net (`Tcp (Support.loopback, 0)) in
   let port = match Eio.Net.listening_addr door with `Tcp (_, port) -> port | `Unix _ -> 0 in
   let dispatch = Support.dispatch env (Endpoint.make ~name:"t" () |> Endpoint.get "/" (fun c -> Conn.text c "ok")) in
-  let serve flow from = incr connections; Connection.serve dispatch ~https flow from in
+  let serve flow from = incr connections; Support.connection dispatch ~https flow from in
   Eio.Fiber.fork_daemon ~sw (fun () -> while true do Eio.Net.accept_fork ~sw door ~on_error:ignore serve done; `Stop_daemon);
   let trusting ?ip:_ ~host:_ _ = Ok None and also ?ip:_ ~host:_ _ = Ok None in
   let get authenticator = Hunt_unit.check "ok" ((request ~net ~authenticator (Printf.sprintf "https://localhost:%d/" port)).body = "ok") in
@@ -246,7 +246,7 @@ let paw_ endpoint use =
   let door = Eio.Net.listen ~sw ~reuse_addr:true ~backlog:5 net (`Tcp (Support.loopback, 0)) in
   let port = match Eio.Net.listening_addr door with `Tcp (_, port) -> port | `Unix _ -> 0 in
   let dispatch = Support.dispatch env endpoint in
-  Eio.Fiber.fork_daemon ~sw (fun () -> while true do Eio.Net.accept_fork ~sw door ~on_error:ignore (Connection.serve dispatch) done; `Stop_daemon);
+  Eio.Fiber.fork_daemon ~sw (fun () -> while true do Eio.Net.accept_fork ~sw door ~on_error:ignore (Support.connection dispatch) done; `Stop_daemon);
   use ~net ~clock:(Eio.Stdenv.clock env) (Printf.sprintf "ws://127.0.0.1:%d" port)
 
 let%test_unit "a websocket from here to a server [budget 500ms: real connections]" =

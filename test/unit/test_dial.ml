@@ -60,10 +60,10 @@ let%test_unit "where a user says, only the internet is called" =
 
 let%test_unit "TLS is for the server that was meant [budget 500ms: shakes hands]" =
   let certificate = Tls_termination.self_signed ~hosts:[ "localhost" ] () in
-  let own = match (Tls.Config.of_server certificate).own_certificates with `Single (one :: _, _) -> one | _ -> assert false in
+  let own = match (Paw_tls.Config.of_server certificate).own_certificates with `Single (one :: _, _) -> one | _ -> assert false in
   let authenticator = X509.Authenticator.cert_fingerprint ~time:(fun () -> None) ~hash:`SHA256 ~fingerprint:(X509.Certificate.fingerprint `SHA256 own) in
   Wire.run (fun flow ->
-      let flow = Tls_eio.server_of_flow certificate flow in
+      let flow = Paw_tls.Tls_eio.server_of_flow certificate flow in
       Eio.Flow.copy_string (Eio.Buf_read.line (Eio.Buf_read.of_flow ~max_size:100 flow) ^ ", too\n") flow)
   @@ fun ~net ~port ->
   let greet ?authenticator host =

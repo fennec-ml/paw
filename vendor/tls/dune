@@ -1,0 +1,20 @@
+; The library tls with one change, see README.md. As it came, so what our own code would be warned of is left alone.
+(library
+ (name paw_tls)
+ (package paw)
+ (flags
+  (:standard -w -a))
+ (libraries paw_crypto logs ohex digestif eio cstruct mirage-crypto mirage-crypto-rng mirage-crypto-pk mirage-crypto-ec x509 domain-name fmt
+  ipaddr ptime.clock.os))
+
+; its documentation speaks of modules that are not here
+(env
+ (dev
+  (odoc
+   (warnings nonfatal))))
+
+(install
+ (package paw)
+ (section doc)
+ (files
+  (LICENSE.md as LICENSE-tls.md)))

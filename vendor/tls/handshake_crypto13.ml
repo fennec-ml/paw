@@ -99,13 +99,15 @@ let derive_secret_no_hash hash prk ?length ?(ctx = "") label =
   in
   let info = hkdflabel label ctx length in
   trace "prk" prk ;
-  let key = Hkdf.expand ~hash ~prk ~info length in
+  let key = Crypto.Hash.expand ~hash ~prk ~info length in
   trace ("derive_secret: " ^ label) key ;
   key
 
-let derive_secret t label log =
-  let module H = (val Digestif.module_of_hash' t.State.hash) in
-  let ctx = H.(to_raw_string (digest_string log)) in
+(* PAW: two secrets are made of the same log, which is hashed once for both *)
+let hashed t log = Crypto.Hash.digest t.State.hash log
+
+let derive_secret ?ctx t label log =
+  let ctx = match ctx with Some ctx -> ctx | None -> hashed t log in
   trace "derive secret ctx" ctx ;
   derive_secret_no_hash t.State.hash t.State.secret ~ctx label
 
@@ -124,16 +126,16 @@ let derive t secret_ikm =
   in
   trace "derive: secret_ikm" secret_ikm ;
   trace "derive: salt" salt ;
-  let secret = Hkdf.extract ~hash:t.State.hash ~salt secret_ikm in
+  let secret = Crypto.Hash.hmac t.State.hash ~key:salt secret_ikm in
   trace "derive (extracted secret)" secret ;
   { t with State.secret }
 
 let traffic_key cipher prk =
   let _, hash, key_len, iv_len = pp_hash_k_n cipher in
   let key_info = hkdflabel "key" "" key_len in
-  let key = Hkdf.expand ~hash ~prk ~info:key_info key_len in
+  let key = Crypto.Hash.expand ~hash ~prk ~info:key_info key_len in
   let iv_info = hkdflabel "iv" "" iv_len in
-  let iv = Hkdf.expand ~hash ~prk ~info:iv_info iv_len in
+  let iv = Crypto.Hash.expand ~hash ~prk ~info:iv_info iv_len in
   (key, iv)
 
 let ctx t label secret =
@@ -150,8 +152,9 @@ let early_traffic t log =
 let hs_ctx t log =
   Tracing.cs ~tag:"hs ctx with sec" t.State.secret ;
   Tracing.cs ~tag:"log is" log ;
-  let server_handshake_traffic_secret = derive_secret t "s hs traffic" log
-  and client_handshake_traffic_secret = derive_secret t "c hs traffic" log
+  let hashed = hashed t log in
+  let server_handshake_traffic_secret = derive_secret ~ctx:hashed t "s hs traffic" log
+  and client_handshake_traffic_secret = derive_secret ~ctx:hashed t "c hs traffic" log
   in
   (server_handshake_traffic_secret,
    ctx t "server handshake traffic" server_handshake_traffic_secret,
@@ -159,8 +162,9 @@ let hs_ctx t log =
    ctx t "client handshake traffic" client_handshake_traffic_secret)
 
 let app_ctx t log =
-  let server_application_traffic_secret = derive_secret t "s ap traffic" log
-  and client_application_traffic_secret = derive_secret t "c ap traffic" log
+  let hashed = hashed t log in
+  let server_application_traffic_secret = derive_secret ~ctx:hashed t "s ap traffic" log
+  and client_application_traffic_secret = derive_secret ~ctx:hashed t "c ap traffic" log
   in
   (server_application_traffic_secret,
    ctx t "server application traffic" server_application_traffic_secret,
@@ -178,6 +182,5 @@ let res_secret hash secret nonce =
   derive_secret_no_hash hash secret ~ctx:nonce "resumption"
 
 let finished hash secret data =
-  let module H = (val Digestif.module_of_hash' hash) in
   let key = derive_secret_no_hash hash secret "finished" in
-  H.(to_raw_string (hmac_string ~key (to_raw_string (digest_string data))))
+  Crypto.Hash.hmac hash ~key (Crypto.Hash.digest hash data)

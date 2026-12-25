@@ -5,6 +5,7 @@
 #   ./run.sh paw go          only these
 #   SECONDS_EACH=3 ./run.sh  shorter, and less reliable
 #   CORES=1 ./run.sh         each server on one core
+#   HTTPS=yes ./run.sh paw go node   over HTTPS, for those that speak it by themselves here
 #   BUILD=no ./run.sh        with what is built already: building asks the registries of the others for their packages
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -18,6 +19,11 @@ cores=${CORES:-$(getconf _NPROCESSORS_ONLN)}
 export CORES=$cores
 url=http://127.0.0.1:$port
 work=$(mktemp -d)
+if [ "${HTTPS:-no}" = yes ]; then
+  url=https://localhost:$port
+  export CERT=$work/cert.pem KEY=$work/key.pem PAW_HTTP_PORT=$((port + 1))
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=localhost -keyout "$KEY" -out "$CERT" 2>/dev/null || exit 1
+fi
 server=
 
 # only what was started here, with its workers
@@ -55,7 +61,7 @@ run() {
   esac
 }
 
-answers() { curl -fs -o /dev/null "$url/plaintext"; }
+answers() { curl -fsk -o /dev/null "$url/plaintext"; }
 http1() { wrk -t"$threads" -c"$connections" -d"$1s" "${@:2}" 2>/dev/null | awk '/Requests\/sec/ { printf "%.0f", $2 }'; }
 alone() { wrk -t1 -c1 -d"$1s" "${@:2}" 2>/dev/null | awk '/Requests\/sec/ { printf "%.0f", $2 }'; }
 # wrk does not know HTTP/2: 100 requests at a time on each of 16 connections
@@ -87,7 +93,7 @@ if answers; then echo "something runs on port $port already: PORT=… takes anot
 [ $# -gt 0 ] || set -- go rust node elixir paw
 
 echo "requests per second, and microseconds of processor for each: $each s each, $connections connections, servers on $cores of $(getconf _NPROCESSORS_ONLN) cores"
-printf '%-8s %15s %15s %15s %15s %15s\n' "" "one client" plaintext browser "16 in one" HTTP/2
+printf '%-8s %15s %15s %15s %15s %15s %15s\n' "" "one client" plaintext browser page "16 in one" HTTP/2
 for stack; do
   [ "${BUILD:-yes}" = no ] || build "$stack" || { echo "$stack: not built"; continue; }
   (run "$stack") >"$work/$stack.log" 2>&1 &
@@ -98,8 +104,9 @@ for stack; do
   measure alone "$url/plaintext"
   measure http1 "$url/plaintext"
   measure http1 -s browser.lua "$url/plaintext"
+  measure http1 "$url/page"
   measure http1 -s pipeline.lua "$url/plaintext"
-  if curl -fs --http2-prior-knowledge -o /dev/null "$url/plaintext"; then measure http2 "$url/plaintext"; else printf ' %9s' -; fi
+  if [ "${HTTPS:-no}" = no ] && curl -fs --http2-prior-knowledge -o /dev/null "$url/plaintext"; then measure http2 "$url/plaintext"; else printf ' %9s' -; fi
   echo
   stop
 done

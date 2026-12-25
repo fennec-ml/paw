@@ -22,6 +22,15 @@ type 'k cbc_state = {
 
 type nonce = string
 
+(* PAW: only what is used here, so that Gcm has it, too, and what encrypts into a buffer that is there already *)
+module type AEAD = sig
+  type key
+  val tag_size : int
+  val authenticate_encrypt : key:key -> nonce:string -> ?adata:string -> string -> string
+  val authenticate_encrypt_into : key:key -> nonce:string -> ?adata:string -> string -> src_off:int -> bytes -> dst_off:int -> tag_off:int -> int -> unit
+  val authenticate_decrypt : key:key -> nonce:string -> ?adata:string -> string -> string option
+end
+
 type 'k aead_cipher = (module AEAD with type key = 'k)
 type 'k aead_state = {
   cipher         : 'k aead_cipher ;

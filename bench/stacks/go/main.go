@@ -4,8 +4,11 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"strings"
 )
 
 func main() {
@@ -26,6 +29,25 @@ func main() {
 		w.Write([]byte(r.PathValue("id")))
 	})
 
+	var lines strings.Builder
+	for i := range 400 {
+		fmt.Fprintf(&lines, "<li>This is line %d of a page</li>\n", i)
+	}
+	page := []byte(lines.String())
+	mux.HandleFunc("GET /page", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write(page)
+	})
+
+	mux.HandleFunc("POST /echo", func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		w.Write(body)
+	})
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
@@ -35,7 +57,12 @@ func main() {
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
 	server := http.Server{Addr: "127.0.0.1:" + port, Handler: mux, Protocols: protocols}
-	if err := server.ListenAndServe(); err != nil {
+	serve := server.ListenAndServe
+	if cert := os.Getenv("CERT"); cert != "" {
+		protocols.SetHTTP2(true)
+		serve = func() error { return server.ListenAndServeTLS(cert, os.Getenv("KEY")) }
+	}
+	if err := serve(); err != nil {
 		panic(err)
 	}
 }
