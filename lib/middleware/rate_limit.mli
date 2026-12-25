@@ -8,8 +8,8 @@
 
     It counts what comes to this process, in memory. *)
 
-(** @param key who counts as one: without it an address, and of IPv6 the network that it is in ({!Ip.counts_as}). Behind a proxy {!Trusted_proxy} has to
-    come before, or else all are one.
+(** @param key who counts as one: without it an address, and of IPv6 the network that it is in ({!Ip.counts_as}). Behind a proxy
+    {!Trusted_proxy} has to come before, or else all are one.
     @param capacity so many at once: 100
     @param per_second and so many go on for ever: 10
     @param deny the answer, which gets the number of seconds after which it is worth to come again

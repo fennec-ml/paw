@@ -1,5 +1,6 @@
-(** Error pages, for an error that has no words of its own: a handler says only [Paw.set_status 403 c], and the visitor sees ["403 Forbidden"], or a page of
-    yours. What goes wrong outside of the handlers, such as a path that there is not, is for [~on_error] of {!Paw.serve}.
+(** Error pages, for an error that has no words of its own: a handler says only [Paw.set_status 403 c], and the visitor sees
+    ["403 Forbidden"], or a page of yours. What goes wrong outside of the handlers, such as a path that there is not, is for [~on_error] of
+    {!Paw.serve}.
 
     {[
       let page status = Some (Printf.sprintf "<h1>%s</h1>" (Http.reason_phrase status))

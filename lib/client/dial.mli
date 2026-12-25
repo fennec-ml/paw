@@ -41,9 +41,9 @@ val flow : t -> [ Eio.Flow.two_way_ty | Eio.Resource.close_ty ] Eio.Resource.t
     with an authority of its own. *)
 val secure : ?authenticator:X509.Authenticator.t -> t -> t
 
-(** [place "example.com:8080" ~usual:80] is the host and the port of a setting or a URL, [("example.com", 8080)]; without a port it is
-    the usual one. An address of IPv6 stands in brackets there: [[2001:db8::1]:8080].
-    Raises [Failure] for anything else, with a sentence that says what is wrong with it. *)
+(** [place "example.com:8080" ~usual:80] is the host and the port of a setting or a URL, [("example.com", 8080)]; without a port it is the
+    usual one. An address of IPv6 stands in brackets there: [[2001:db8::1]:8080]. Raises [Failure] for anything else, with a sentence that
+    says what is wrong with it. *)
 val place : string -> usual:int -> string * int
 
 (** [fail server "does not take the mail: %s" why] raises the [Failure] of a server that keeps to the connection but not to what was

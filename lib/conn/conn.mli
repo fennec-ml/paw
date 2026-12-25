@@ -46,8 +46,8 @@ val scheme : t -> string
     to where the client is already. For anything else ask {!scheme}, behind {!Trusted_proxy}. *)
 val over_https : t -> bool
 
-(** The address of the client, or of the proxy in front of this server, unless {!Trusted_proxy} has found out who is behind it. [None] for one that came
-    over a socket that is a file. *)
+(** The address of the client, or of the proxy in front of this server, unless {!Trusted_proxy} has found out who is behind it. [None] for
+    one that came over a socket that is a file. *)
 val remote_ip : t -> string option
 
 (** ["HTTP/1.1"], ["HTTP/1.0"] or ["HTTP/2.0"]. *)
@@ -172,8 +172,8 @@ val send_file : t -> ?content_type:string -> ?download:string -> path:string -> 
 val download : t -> ?content_type:string -> filename:string -> string -> t
 
 (** Streams a response in chunks, which are made while it is sent: the function gets another one, which sends a piece and waits until the
-    client takes it. What it raises
-    cuts the answer off, so that the client sees that something is missing, and stands in the log. {!Sse} has events.
+    client takes it. What it raises cuts the answer off, so that the client sees that something is missing, and stands in the log. {!Sse}
+    has events.
 
     {[
       let numbers c = Conn.send_chunked c ~content_type:"text/plain" (fun send -> for n = 1 to 1_000_000 do send (string_of_int n ^ "\n") done)
@@ -225,8 +225,8 @@ val set_cookie :
 (** Deletes a cookie, with the [path] and [domain] that it was set with. *)
 val delete_cookie : t -> ?path:string -> ?domain:string -> string -> t
 
-(** Looks at the answer before it is sent, whoever gives it, and may change it: in the order in which they are added. Of an answer that is made while it is
-    sent it gets the status and the headers, with an empty body.
+(** Looks at the answer before it is sent, whoever gives it, and may change it: in the order in which they are added. Of an answer that is
+    made while it is sent it gets the status and the headers, with an empty body.
     @param last after all others *)
 val before_send : ?last:bool -> t -> (Http.response -> Http.response) -> t
 

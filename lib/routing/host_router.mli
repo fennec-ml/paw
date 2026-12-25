@@ -20,8 +20,8 @@ type error =
 (** From names, {{!Host_pattern} patterns}, and what is to answer. Several may have the same pattern. An [Error] has all that is wrong. *)
 val build : (string * string list * 'ep) list -> ('ep t, error list) result
 
-(** All that a host is for, in the order in which they are asked: those with its own name, then those with ["*.example.com"], the longest first, and at last
-    those with ["*"]. Among equals the one that was declared first. *)
+(** All that a host is for, in the order in which they are asked: those with its own name, then those with ["*.example.com"], the longest
+    first, and at last those with ["*"]. Among equals the one that was declared first. *)
 val route_all : 'ep t -> host:string -> 'ep list
 
 (** The first of them. *)

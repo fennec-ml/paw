@@ -207,8 +207,8 @@ val set_status : int -> t
 (** Adds a header to the response. *)
 val set_header : string -> string -> t
 
-(** Sets a cookie. Only the server reads it and other sites do not send it along, unless you say otherwise: see {!Conn.set_cookie}. For what the app wants
-    to know of a visitor there is {!Session}. *)
+(** Sets a cookie. Only the server reads it and other sites do not send it along, unless you say otherwise: see {!Conn.set_cookie}. For what
+    the app wants to know of a visitor there is {!Session}. *)
 val set_cookie :
   ?path:string ->
   ?domain:string ->

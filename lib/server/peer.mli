@@ -34,8 +34,9 @@ val beginning : t -> whole:(string -> bool) -> string
 (** So many bytes of it are not to be read. *)
 val pass_over : t -> int -> unit
 
-(** Says that nothing more is sent, and then takes what still comes, for nobody, until the other side closes, says nothing for
-    a second, or has gone on for five. Whoever closes while something comes makes the system take back what was sent last, and the other side never sees it. *)
+(** Says that nothing more is sent, and then takes what still comes, for nobody, until the other side closes, says nothing for a second, or
+    has gone on for five. Whoever closes while something comes makes the system take back what was sent last, and the other side never sees
+    it. *)
 val linger : t -> _ Eio.Flow.two_way -> clock:_ Eio.Time.clock -> patience:Patience.t -> unit
 
 (** So many bytes have come from it. *)
