@@ -74,6 +74,23 @@ val answered : t -> bool
 (** The body, to be read once. For a route with [~body:(`Stream n)] it is still on its way: see {!Body}. *)
 val body : t -> Body.source
 
+(** The parts of a form with files, one after the other, while they come in. For a route with [~body:(`Stream n)], which can take files
+    of any size with little memory:
+    {[
+      Paw.post "/albums" ~body:(`Stream (1024 * 1024 * 1024)) (fun c ->
+          Conn.each_part c (fun part ->
+              if part.filename <> None then
+                Eio.Path.with_open_out ~create:(`Exclusive 0o600) Eio.Path.(folder / Token.fresh ()) (fun file -> Eio.Flow.copy part.body file)
+              else note part.name (Body.to_string ~at_most:1000 part.body));
+          Paw.text ~status:201 "stored" c)
+    ]}
+    Raises {!Body.Refused} for what is no such form, or breaks off, and the client gets that as an answer. *)
+val each_part : t -> (Multipart.incoming -> unit) -> unit
+
+(** The same connection, whose body may have at most so many bytes: raises {!Body.Refused} with 413 for more, also later when it is read.
+    {!Body_limit} is the paw for it. *)
+val limit_body : t -> int -> t
+
 (** The path of the address, without the query. It has one form, however a client writes it: no empty names, no ["."] and
     [".."], no slash at the end, nothing escaped that need not be. So [//admin/./users/%35/] is ["/admin/users/5"] here, and
     a rule can compare it as it is; whether it is below another one is what {!Paw.under} asks. *)

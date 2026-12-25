@@ -1,8 +1,7 @@
-(** Per-route request-body size limit — answers 413 when the request body exceeds [max_bytes].
-    The server enforces a global hard cap regardless (so it never buffers unbounded); this is the
-    tighter, per-endpoint logical limit, e.g. a small JSON API guarding against oversized payloads.
+(** A body may have at most so many bytes: for more the answer is 413.
 
-    {[ endpoint |> Endpoint.use (Body_limit.make ~max_bytes:65536 ()) |> … ]} *)
+    {[ Paw.endpoint () |> Paw.use (Paw.under [ "/import" ] (Body_limit.make ~max_bytes:(2 * 1024 * 1024) ())) ]}
 
-(** Build the body-limit paw: pass through when the body is at most [max_bytes], else answer 413. *)
+    This is for what stands behind other paws. A route that says it itself, with [~body] or {!Endpoint.max_body}, is better off: there the
+    client is told before it has sent anything. And only those can allow more than the server does, which is 8 MB. *)
 val make : max_bytes:int -> unit -> Pipeline.t

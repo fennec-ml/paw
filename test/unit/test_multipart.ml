@@ -92,3 +92,53 @@ let%test "field has no filename"     = (match parse ~boundary:"X" _test_body wit
 let%test "field default content-type" = (match parse ~boundary:"X" _test_body with f :: _ -> f.content_type = "text/plain" | _ -> false)
 let%test "file filename is a.txt"    = (match parse ~boundary:"X" _test_body with _ :: f :: _ -> f.filename = Some "a.txt" | _ -> false)
 let%test "file data preserves CRLF"  = (match parse ~boundary:"X" _test_body with _ :: f :: _ -> f.data = "file\r\ncontents" | _ -> false)
+
+(* as the network brings it, in pieces of any size *)
+let in_pieces_ size text =
+  let at = ref 0 in
+  Body.from (fun into ->
+      let n = min (min size (Cstruct.length into)) (String.length text - !at) in
+      if n = 0 then raise End_of_file;
+      Cstruct.blit_from_string text !at into 0 n;
+      at := !at + n;
+      n)
+
+let streamed_ ?(piece = 7) ?(boundary = "X") text =
+  let got = ref [] in
+  each ~boundary (in_pieces_ piece text) (fun { name; filename; content_type; body } -> got := { data = Body.to_string body; name; filename; content_type } :: !got);
+  List.rev !got
+
+let%prop "read as it comes it is the same as read at once" =
+  let open Hunt_prop in
+  let text = Gen.(map (String.concat "") (list_size (int_range 0 8) (oneof_list [ "a"; "\r"; "\n"; "\r\n"; "-"; "--"; "\r\n--"; "\r\n--X"; "X"; "hare" ]))) in
+  forall ~print:Print.(pair (list string) int) Gen.(pair (list_size (int_range 0 4) text) (int_range 1 40)) (fun (texts, piece) ->
+      (* what stands in a text may not be the boundary, as whoever writes a form sees to *)
+      let boundary = "X-of-the-form" in
+      let part i text = Printf.sprintf "--%s\r\nContent-Disposition: form-data; name=f%d; filename=\"%d.txt\"\r\nContent-Type: a/b\r\n\r\n%s\r\n" boundary i i text in
+      let body = String.concat "" (List.mapi part texts) ^ "--" ^ boundary ^ "--\r\n" in
+      let whole = parse ~boundary body in
+      List.map (fun p -> p.data) whole = texts && streamed_ ~piece ~boundary body = whole)
+
+let%test_unit "what a handler leaves of a part is passed over" =
+  let long = String.make 300_000 'x' in
+  let field name text = Printf.sprintf "--X\r\nContent-Disposition: form-data; name=%s\r\n\r\n%s\r\n" name text in
+  let names = ref [] in
+  each ~boundary:"X" (in_pieces_ 100_000 ("before it\r\n" ^ field "a" long ^ "--X\r\nContent-Type: a/b\r\n\r\nno name\r\n" ^ field "b" long ^ "--X--and behind")) (fun part ->
+      names := (part.name, if part.name = "b" then String.length (Body.to_string part.body) else 0) :: !names);
+  Hunt_unit.check "both" (!names = [ ("b", 300_000); ("a", 0) ])
+
+let%test_unit "a form that breaks off, or is none, is refused" =
+  let whole = "--X\r\nContent-Disposition: form-data; name=a\r\n\r\ntext\r\n--X--" in
+  let refused body = match streamed_ body with _ -> false | exception Body.Refused (400, _) -> true in
+  Hunt_unit.check "whole" (List.length (streamed_ whole) = 1);
+  for n = 0 to String.length whole - 1 do Hunt_unit.check (Printf.sprintf "%d bytes of it" n) (refused (String.sub whole 0 n)) done;
+  Hunt_unit.check "no form" (refused "name=a&b=c");
+  Hunt_unit.check "endless words about a part" (refused ("--X\r\n" ^ String.make 200_000 'x'));
+  Hunt_unit.check "endless lines about a part" (refused ("--X\r\n" ^ String.concat "" (List.init 50_000 (fun _ -> "a: b\r\n"))))
+
+let%test_unit "large files with nearly the boundary everywhere cost what they are long [budget 250ms: two million letters]" =
+  let near = String.concat "" (List.init 28_000 (fun _ -> "\r\n" ^ String.make 71 '-' ^ "x")) and boundary = String.make 70 '-' in
+  let body = "--" ^ boundary ^ "\r\nContent-Disposition: form-data; name=a\r\n\r\n" ^ near ^ "\r\n--" ^ boundary ^ "--\r\n" in
+  match streamed_ ~piece:65536 ~boundary body with
+  | [ { data; _ } ] -> Hunt_unit.check "all of it" (data = near)
+  | _ -> Hunt_unit.check "one part" false

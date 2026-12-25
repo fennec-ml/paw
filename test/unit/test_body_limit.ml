@@ -1,12 +1,14 @@
 (* Body_limit. *)
 open Body_limit
 
-module H = Http
-
-let req_ ?(body = "") () = H.make_request ~meth:H.POST ~path:"/" ~body ()
-let resp_of_ c = Option.value (Conn.resp c) ~default:(H.text ~status:404 "")
-
-let%test "under the limit declines" = not (Conn.answered (make ~max_bytes:16 () (Conn.make (req_ ~body:"small" ()))))
-let%test "at the limit declines" = not (Conn.answered (make ~max_bytes:5 () (Conn.make (req_ ~body:"hello" ()))))
-let%test "over the limit -> 413" = (resp_of_ (make ~max_bytes:4 () (Conn.make (req_ ~body:"hello" ())))).H.status = 413
-let%test "empty body declines" = not (Conn.answered (make ~max_bytes:0 () (Conn.make (req_ ()))))
+let%test_unit "no more than so many bytes" =
+  let ask ?headers ?source body =
+    let c = Conn.make ?body:source (Http.make_request ~meth:POST ~path:"/" ?headers ~body ()) in
+    match Body.to_string (Conn.body (make ~max_bytes:5 () c)) with text -> text | exception Body.Refused (status, _) -> string_of_int status
+  in
+  Hunt_unit.check "as many" (ask "hello" = "hello" && ask "" = "");
+  Hunt_unit.check "more" (ask "hello!" = "413");
+  Hunt_unit.check "as many, while they come" (ask ~source:(Body.of_string "hello") "" = "hello");
+  Hunt_unit.check "more" (ask ~source:(Body.of_string "hello!") "" = "413");
+  Hunt_unit.check "nothing is read when it says so before"
+    (ask ~headers:[ ("Content-Length", "6") ] ~source:(Body.from (fun _ -> assert false)) "" = "413")

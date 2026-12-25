@@ -43,7 +43,7 @@ type websocket = { setup : Ws_channel.t -> unit; origins : Host_pattern.t list o
 
 type t = {
   req : H.request;
-  incoming : Body.source option;                         (* the body, when the route takes it as it comes *)
+  mutable incoming : Body.source option;                       (* the body, when the route takes it as it comes *)
   started_at : float;                                    (* request start stamp (epoch s), taken
                                                             once at [make] — the ONE request timer
                                                             shared by the logger, metrics, and the
@@ -226,6 +226,27 @@ let file (c : t) (name : string) : Multipart.part option =
   List.find_opt (fun (p : Multipart.part) -> p.name = name) (files c)
 
 let body (c : t) : Body.source = match c.incoming with Some source -> source | None -> Body.of_string c.req.H.body
+
+let each_part c f =
+  match Option.bind (Headers.get c.req.headers "content-type") (fun said -> if Multipart.is_form said then Multipart.boundary_of_content_type said else None) with
+  | Some boundary ->
+    Multipart.each ~boundary (body c) (fun part -> f { part with name = H.utf_8 part.name; filename = Option.map H.utf_8 part.filename })
+  | None -> raise (Body.Refused (415, "this takes a form with files, which is multipart/form-data"))
+
+let limit_body c at_most =
+  let refuse () = raise (Body.Refused (413, Printf.sprintf "it has more than %d bytes" at_most)) in
+  match c.incoming with
+  | None -> if String.length c.req.body > at_most then refuse () else c
+  | Some source ->
+    (match Option.bind (Headers.get c.req.headers "content-length") int_of_string_opt with Some length when length > at_most -> refuse () | _ -> ());
+    let left = ref at_most in
+    let read into =
+      let n = Eio.Flow.single_read source into in
+      left := !left - n;
+      if !left < 0 then refuse () else n
+    in
+    c.incoming <- Some (Body.from read);
+    c
 
 let path_names (c : t) : string list = List.map Paw_path.utf_8 (Paw_path.names (path c))
 
