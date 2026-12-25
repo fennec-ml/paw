@@ -11,7 +11,7 @@
 
     {b What to expect.} The server begins at once. A name that has no certificate yet is not served until one has come, mostly after a
     few seconds, and the log says when that is, or why not and when the next try is. A name that cannot be checked keeps no other
-    waiting. In development nothing is ordered and the app has plain HTTP; [PAW_ACME=1] orders there too, and [0] nowhere.
+    waiting. In development nothing is ordered and the app has plain HTTP; [PAW_ACME=on] orders there too, and [off] nowhere.
 
     {b How many there can be.} Each name has a certificate of its own, and Let's Encrypt gives fifty in a week for a domain with all
     names below it. Who has more names below one domain than that takes a wildcard, [~hosts:[ "*.example.com" ]] with a [~dns_provider]:

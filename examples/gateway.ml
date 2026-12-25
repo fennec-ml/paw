@@ -1,4 +1,4 @@
-(* In front of another server: who may use it, how often, and what is told of it. What it answers is passed on while it comes.
+(* In front of another server: who may use it, how often, and what is told of it. An answer is passed on when all of it is there, up to 8 MB.
 
      BEHIND=http://127.0.0.1:9000 KEY=secret dune exec examples/gateway.exe
      curl -H 'Authorization: Bearer secret' localhost:4000/anything *)

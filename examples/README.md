@@ -12,4 +12,4 @@ Each file is a whole program. `dune exec examples/hello.exe` starts one, and the
 | [progress](progress.ml) | events for a page while something takes its time |
 | [hosts](hosts.ml) | several apps behind one port, by the name that a visitor comes with |
 | [https](https.ml) | certificates that come by themselves, or your own |
-| [gateway](gateway.ml) | in front of another server: keys, limits, numbers, and answers that are passed on while they come |
+| [gateway](gateway.ml) | in front of another server: keys, limits, numbers, and one way to ask others |

@@ -16,7 +16,7 @@ val of_pem : cert:string -> key:string -> t
 (** Several, each a certificate and its key. A visitor gets the one for the name that is asked for, or the first one. *)
 val of_file_pairs : (string * string) list -> t
 
-(** One that nobody trusts, for this process alone: what [PAW_DEV_TLS] uses to try out in development what only happens with HTTPS.
+(** One that nobody trusts, for this process alone: what [PAW_DEV_TLS=on] uses to try out in development what only happens with HTTPS.
     @param hosts [["localhost"]] without it *)
 val self_signed : ?hosts:string list -> unit -> t
 
