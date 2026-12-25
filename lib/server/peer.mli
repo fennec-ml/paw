@@ -8,7 +8,7 @@
       try
         Eio.Switch.run @@ fun sw ->
         let peer = Peer.watched ~sw ~timeout socket in
-        Eio.Flow.copy_string answer (Peer.flow peer)
+        Eio.Flow.copy_string page (Peer.flow peer)
       with Peer.Gone -> ()
     ]} *)
 

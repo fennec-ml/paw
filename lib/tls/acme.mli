@@ -35,10 +35,10 @@ type dns_provider = { upsert_txt : name:string -> value:string -> unit; remove_t
 
     {[
       (* a wildcard, which can only be proven through the DNS *)
-      Acme.auto ~dns_provider:{ upsert_txt; remove_txt } ()
+      let wildcard dns_provider = Acme.auto ~dns_provider ()
 
       (* domains of customers, each when somebody comes for it for the first time *)
-      Acme.auto ~on_demand:(fun host -> Customer.has_domain host) ()
+      let of_customers customers = Acme.auto ~on_demand:(Hashtbl.mem customers) ()
     ]}
 
     @param email whom the authority may write to; it does not need to know

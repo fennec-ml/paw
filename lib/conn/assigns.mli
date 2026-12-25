@@ -6,12 +6,9 @@
     type with no annotation or cast:
 
     {[
-      let current_user : User.t key = key "current_user"
-
-      let store = set empty current_user user in
-      match get store current_user with
-      | Some u -> (* u : User.t *) u.name
-      | None -> "anonymous"
+      let locale : string Assigns.key = Assigns.key "locale"
+      let store = Assigns.set Assigns.empty locale "de"
+      let () = assert (Assigns.get store locale = Some "de")
     ]}
 
     Conns wrap this behind {!Conn.assign} / {!Conn.get}; use this module directly only when

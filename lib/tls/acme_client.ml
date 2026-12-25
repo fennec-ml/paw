@@ -126,7 +126,7 @@ module Json = struct
   let to_list_opt = function List l -> Some l | _ -> None
 end
 
-(* ---- base64url (no padding) + SHA-256 ---- *)
+(* base64url (no padding) + SHA-256 *)
 let b64url s = Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet s
 let sha256 s = Digestif.SHA256.(to_raw_string (digest_string s))
 
@@ -135,7 +135,7 @@ let z_octets (z : Z.t) : string =
   let len = max 1 ((Z.numbits z + 7) / 8) in
   String.init len (fun i -> Char.chr (Z.to_int (Z.logand (Z.shift_right z (8 * (len - 1 - i))) (Z.of_int 0xff))))
 
-(* ---- JWK + thumbprint (RSA account key) ---- *)
+(* JWK + thumbprint (RSA account key) *)
 let rsa_pub key = match X509.Private_key.public key with `RSA pub -> pub | _ -> failwith "acme: account key must be RSA"
 
 (* canonical JWK JSON — RFC 7638: members lexicographically ordered (e, kty, n), no whitespace *)
@@ -147,7 +147,7 @@ let jwk_json key =
 
 let thumbprint key = b64url (sha256 (jwk_json key))
 
-(* ---- JWS (RS256 = RSASSA-PKCS1-v1_5 + SHA-256; raw signature, no DER) ---- *)
+(* JWS (RS256 = RSASSA-PKCS1-v1_5 + SHA-256; raw signature, no DER) *)
 let sign_rs256 key input =
   match X509.Private_key.sign `SHA256 ~scheme:`RSA_PKCS1 key (`Message input) with
   | Ok s -> b64url s
@@ -162,7 +162,7 @@ let jws ~key ~auth ~nonce ~url ~payload =
   let p = b64url header and pl = b64url payload in
   Printf.sprintf {|{"protected":"%s","payload":"%s","signature":"%s"}|} p pl (sign_rs256 key (p ^ "." ^ pl))
 
-(* ---- the request that the authority signs ---- *)
+(* the request that the authority signs *)
 let signing_request key name =
   let names = X509.General_name.(singleton DNS [ name ]) in
   let extensions = X509.Signing_request.Ext.(singleton Extensions X509.Extension.(singleton Subject_alt_name (false, names))) in
@@ -170,7 +170,7 @@ let signing_request key name =
   | Ok request -> b64url (X509.Signing_request.encode_der request)
   | Error (`Msg why) -> failwith why
 
-(* ──── what goes wrong ──── *)
+(* what goes wrong *)
 
 type failure = { why : string; checked : bool; again_in : float option }
 
@@ -188,7 +188,7 @@ let rec in_words = function
 
 let failure = function Stopped failure -> failure | e -> { why = in_words e; checked = false; again_in = None }
 
-(* ──── what it answers ──── *)
+(* what it answers *)
 
 let str j k = Option.bind (Json.member k j) Json.to_string_opt
 let list j k = match Option.bind (Json.member k j) Json.to_list_opt with Some l -> l | None -> []
@@ -208,7 +208,7 @@ let retry_after ~now (answer : Client.response) =
   Option.bind (Client.header_get answer.headers "retry-after") (fun text ->
       match int_of_string_opt text with Some seconds -> Some (float seconds) | None -> Option.map (fun date -> date -. now) (Http_date.parse text))
 
-(* ──── one order ──── *)
+(* one order *)
 
 (* the authority asks to be asked again: every two seconds, for a minute *)
 let rec until ?(tries = 30) ~clock ~what answer =

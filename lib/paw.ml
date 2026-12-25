@@ -26,14 +26,14 @@ module Route = struct
   let patch = Pipeline.patch
 end
 
-(* Builds the router of the hosts and runs the server, with an event loop of its own. What cannot work ends it before it listens: two
-   handlers for one route, a port that somebody else has, a setting that nobody can understand. For an event loop or a router that is
-   there already, there are Host_router.build and Server.run. *)
 let tell_where listening =
   (* a program that is started from the build directory on a server listens for nobody else, and says why *)
   let guessed = Setting.is_dev () && Setting.get "ENV" = None in
   Setting.tell "%s%s" (Places.in_words listening) (if guessed then Printf.sprintf ". This is development; %s=production is for everybody" (Setting.name "ENV") else "")
 
+(* Builds the router of the hosts and runs the server, with an event loop of its own. What cannot work ends it before it listens: two
+   handlers for one route, a port that somebody else has, a setting that nobody can understand. For an event loop or a router that is
+   there already, there are Host_router.build and Server.run. *)
 let serve ?tls ?acme ?on_error ?(on_listen = tell_where) endpoints =
   let refuse why = Setting.tell "%s" why; exit 1 in
   (match List.concat_map Endpoint.conflicts endpoints with [] -> () | several -> refuse (String.concat "\n" several));
@@ -162,6 +162,7 @@ module Setting = Setting
 
 module Parts = struct
   module Http_parse = Http_parse
+  module Hpack = Hpack
   module Request_head = Request_head
   module Patience = Patience
   module Responder = Responder

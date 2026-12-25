@@ -1,11 +1,11 @@
 (** From a request to its answer, whatever protocol both are sent with: {!Http1} has read the request, and sends what comes of it.
 
     {[
-      let conn = Dispatch.conn t req in
-      let (Ok resp | Error resp) = Dispatch.hooked t conn (Dispatch.answered conn) in
-      let resp = Dispatch.finished t conn resp in
-      send resp;
-      Dispatch.log t conn ~status:resp.status ~bytes:(String.length resp.body)
+      let conn = Dispatch.conn dispatch req in
+      let (Ok resp | Error resp) = Dispatch.hooked dispatch conn (Dispatch.answered conn) in
+      let resp = Dispatch.finished dispatch conn resp in
+      Response_writer.whole w resp ~keep_alive;
+      Dispatch.log dispatch conn ~status:resp.status ~bytes:(String.length resp.body)
     ]} *)
 
 (** An endpoint that is ready to answer. *)

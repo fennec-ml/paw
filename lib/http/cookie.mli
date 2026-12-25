@@ -3,12 +3,8 @@
     encoding is the caller's choice.
 
     {[
-      (* read the request Cookie header *)
-      let sid = List.assoc_opt "sid" (Cookie.parse_header "sid=abc; theme=dark") in
-
-      (* emit a hardened session cookie (HttpOnly + SameSite=Lax by default) *)
-      let set_cookie =
-        Cookie.to_set_cookie ~name:"sid" ~value:"abc" ~max_age:3600 ~secure:true ()
+      let sid = List.assoc_opt "sid" (Cookie.parse_header "sid=abc; theme=dark")
+      let line = Cookie.to_set_cookie ~name:"sid" ~value:"abc" ~max_age:3600 ~secure:true ()
     ]} *)
 
 (** The [SameSite] attribute. [None_] (wire value ["None"]) implies [Secure]. *)

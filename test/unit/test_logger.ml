@@ -22,12 +22,12 @@ let%test "lines written from four domains at once each arrive whole, on their ow
   let expected = List.concat (List.init 4 (fun d -> List.init 2_000 (fun i -> line d (i + 1)))) in
   List.sort compare got = List.sort compare expected
 
-let%test "human_bytes: bytes"   = human_bytes 512 = "512B"
-let%test "human_bytes: KB"      = human_bytes 2150 = "2.1KB"
-let%test "human_bytes: MB"      = human_bytes (3 * 1024 * 1024) = "3.0MB"
-let%test "human_dur: µs under 1ms" = human_dur 420 = "420µs"
-let%test "human_dur: ms"           = human_dur 1402 = "1.4ms"
-let%test "human_dur: s"            = human_dur 2_300_000 = "2.3s"
+let%test "size: bytes"   = size 512 = "512B"
+let%test "size: KB"      = size 2150 = "2.1KB"
+let%test "size: MB"      = size (3 * 1024 * 1024) = "3.0MB"
+let%test "time: µs under 1ms" = time 420 = "420µs"
+let%test "time: ms"           = time 1402 = "1.4ms"
+let%test "time: s"            = time 2_300_000 = "2.3s"
 
 let%test "pretty: exact line (success, no colour)" =
   render ~color:false Pretty sample = "200  GET   /users/42  1.4ms  2.1KB  #ab12-7"
@@ -71,11 +71,11 @@ let%test "apache: absent ip and zero body render as dashes" =
 let%test "a line of the app's own" = render (Own (fun a -> a.path ^ "!")) sample = "/users/42!"
 
 let%test "without a format it is one for people in development and one for machines in production" =
-  let in_ mode = Support.with_env [ (Setting.name "ENV", mode) ] default_format in
+  let in_ mode = Support.with_env [ (Setting.name "ENV", mode) ] usual in
   in_ "development" = Pretty && in_ "production" = Json
 
 let%test "a framework can prefer another one" =
-  Fun.protect ~finally:(fun () -> Atomic.set preferred None) (fun () -> prefer Logfmt; default_format () = Logfmt)
+  Fun.protect ~finally:(fun () -> Atomic.set preferred None) (fun () -> prefer Logfmt; usual () = Logfmt)
 
 let req_ ?(meth = Http.GET) path = Http.make_request ~meth ~path ()
 

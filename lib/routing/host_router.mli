@@ -9,11 +9,9 @@
     try them in turn (first to {e answer} wins; a non-matching one falls through).
 
     {[
-      match Host_router.build
-              [ ("web", [ "*" ], web_ep); ("admin", [ "admin.acme.com" ], admin_ep) ]
-      with
-      | Error errs -> failwith (Host_router.describe_errors errs)
-      | Ok t -> Host_router.route_all t ~host:"admin.acme.com" (* [ admin_ep; web_ep ] *)
+      match Host_router.build [ ("web", [ "*" ], web); ("admin", [ "admin.example.com" ], admin) ] with
+      | Error several -> failwith (Host_router.describe_errors several)
+      | Ok router -> assert (Host_router.route_all router ~host:"admin.example.com" = [ admin; web ])
     ]} *)
 
 (** One entry in the routing table: the endpoint's name, its parsed host patterns, and its payload. *)

@@ -3,12 +3,10 @@
     payload.
 
     {[
-      match Multipart.boundary_of_content_type content_type with
-      | Some boundary ->
-        let parts = Multipart.parse ~boundary body in
-        let files = List.filter (fun (p : Multipart.part) -> p.filename <> None) parts in
-        ignore files
-      | None -> ()                                  (* not a multipart body *)
+      let files content_type body =
+        match Multipart.boundary_of_content_type content_type with
+        | Some boundary -> List.filter (fun (p : Multipart.part) -> p.filename <> None) (Multipart.parse ~boundary body)
+        | None -> []
     ]} *)
 
 (** A {!part} whose bytes are still on their way. *)

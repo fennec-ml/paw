@@ -3,7 +3,7 @@
     {[
       Paw.endpoint ()
       |> Paw.use (Session.make ())
-      |> Paw.post "/login" (fun c -> Paw.redirect "/" (Session.set (Session.renew c) "user" (user_of c)))
+      |> Paw.post "/login/:name" (fun c -> Paw.redirect "/" (Session.set (Session.renew c) "user" (Paw.segment c "name")))
       |> Paw.post "/logout" (fun c -> Paw.redirect "/" (Session.clear c))
       |> Paw.get "/" (fun c -> Paw.text ("Hello " ^ Option.value (Session.get c "user") ~default:"stranger") c)
     ]}

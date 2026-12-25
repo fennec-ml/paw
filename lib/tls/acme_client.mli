@@ -1,5 +1,10 @@
-(* One order of a certificate, as ACME (RFC 8555) has it: the account, the order, the proof that one has the name, and the
-   certificate. {!Acme} orders with it when there is a need. It is public for the test against a real server of that kind. *)
+(** One order of a certificate, as ACME (RFC 8555) has it: the account, the order, the proof that one has the name, and the
+   certificate. {!Acme} orders with it when there is a need. It is public for the test against a real server of that kind.
+
+    {[
+      let order env account_key show =
+        Acme_client.obtain ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env) ~directory:Acme.letsencrypt_staging ~account_key ~show "example.com"
+    ]} *)
 
 (** Why there is no certificate. *)
 type failure = {

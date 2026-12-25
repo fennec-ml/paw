@@ -1,136 +1,86 @@
-(** An endpoint: an app's identity (name + host patterns) and its two-phase paw pipeline.
-    Ports are not part of the endpoint — the runtime routes by Host in prod and assigns localhost
-    ports in dev.
-
-    {b Always-phase} paws ({!pipe}, {!use}, {!get}, {!post}, {!app}, …) run on every request.
-    {b Matched-phase} paws ({!pipe_matched}, {!use_matched}) run once a route has matched, between the route
-    and its handler: when one of them answers, the handler never runs, and what matches no route stays a 404
-    and does not become a 401.
-
-    For protected pages or APIs, define routes/mounts first and put auth, rate limiting, or
-    business middleware in the matched phase. Use the always phase for infrastructure that really
-    must see every request, such as logging, request ids, static files, and method override.
-
-    For simple apps (no matched-phase paws) behaviour is identical to a flat pipeline.
+(** An app: the hosts that it is for, its routes, and the paws around them. {!Paw} has the verbs of this module, too.
 
     {[
-      Endpoint.make ~name:"admin" ~hosts:[ "admin.example.com" ] ()
-      |> Endpoint.pipe [ Logger.make (); Security_headers.make () ]
-      |> Endpoint.get "/api/health" (fun c -> Conn.json c {|{"ok":true}|})
-      |> Endpoint.app ssr_handler
-      |> Endpoint.pipe_matched [ Basic_auth.make ~username ~password () ]
-    ]} *)
+      let admin =
+        Endpoint.make ~name:"admin" ~hosts:[ "admin.example.com" ] ()
+        |> Endpoint.use (Logger.make ())
+        |> Endpoint.get "/" home
+        |> Endpoint.use_matched (Basic_auth.make ~username:"admin" ~password:secret ())
+    ]}
 
-(** A named, host-scoped application with a two-phase paw pipeline. *)
+    There are two places for paws. Those of {!use} are asked for every request. Those of {!use_matched} are asked when a route has matched,
+    before its handler: what nobody has a route for stays a 404. *)
+
 type t
 
-(** [make ~name ?hosts ()] — a named endpoint answering the given host PATTERNS (validated later by
-    {!Host_router}). [hosts] defaults to [["*"]], the catch-all/default app. [name] is mandatory:
-    a stable handle for the dev banner, tests, and tooling. *)
+(** @param hosts such as ["example.com"] and ["*.example.com"], see {!Host_pattern}. Without them it is for all hosts. *)
 val make : name:string -> ?hosts:string list -> unit -> t
 
-(** {1 Always-phase — runs on every request, matched or not} *)
+val name : t -> string
+val hosts : t -> string list
 
-(** Append a reusable always-phase pipeline (a paw list). It runs even when no route matches. *)
-val pipe : Pipeline.t list -> t -> t
+(** {1 Routes} *)
 
-(** Append a single always-phase paw. It runs even when no route matches. *)
-val use : Pipeline.t -> t -> t
-
-(** Prepend a paw so it runs before the rest (e.g. the dev livereload injector). *)
-val prepend : Pipeline.t -> t -> t
-
-(** Route shorthand: add a GET handler for [pattern] to the always-phase pipeline. [?doc] says what
-    the route is for — {!routes} lists it, {!describe} serves it. *)
-val get : ?doc:string -> string -> Pipeline.t -> t -> t
-
-(** Route shorthand: add a POST handler for [pattern] to the always-phase pipeline. [?body] says how large a body may be here, and
-    whether the handler gets it whole or reads it as it comes; without it {!max_body} counts. *)
-val post : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
-
-(** Route shorthand: add a PUT handler for [pattern] to the always-phase pipeline. *)
-val put : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
-
-(** Route shorthand: add a DELETE handler for [pattern] to the always-phase pipeline. *)
-val delete : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
-
-(** Route shorthand: add a PATCH handler for [pattern] to the always-phase pipeline. *)
-val patch : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
-
-(** A declared route: its method, its pattern, and its [?doc] ([""] when it has none). *)
+(** What an endpoint says of one of them. *)
 type route_info = { meth : Http.meth; path : string; doc : string }
 
-(** Every route the endpoint declares, in declaration order. *)
-val routes : t -> route_info list
+(** [doc] says what a route is for, see {!describe}, and [body] how large a body it takes and whether it reads that while it comes in. *)
 
-(** [describe "/v1" (fun routes c -> …)] — a GET route that answers with the endpoint's own route
-    list: an API that documents itself from the very table it serves, so the two never drift.
-    [routes] is the final list (this route included, with [?doc]), computed once when the endpoint
-    compiles. *)
-val describe : ?doc:string -> string -> (route_info list -> Pipeline.t) -> t -> t
+val get : ?doc:string -> string -> Pipeline.t -> t -> t
+val post : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
+val put : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
+val delete : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
+val patch : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
 
-(** Mount a server-rendered FORM handler's [serve] at [pattern] for BOTH GET and POST in one call
-    ([serve] dispatches on the method internally). Pair with Session + Csrf paws. The handler runs with
-    its conn as {!Conn.current}, so its [view] can read the session / user like a page does. *)
+(** GET and POST in one. What it renders can look at the request with {!Conn.current}. *)
 val form : ?body:Body.policy -> string -> Pipeline.t -> t -> t
 
-(** What a page is once it is rendered: its status and its text. [`Json] and [`Text] are one value of it that the browser asks for by
-    itself, and nobody keeps that ([Cache-Control: no-store]). *)
+(** A page, with its status. What a browser asks for by itself, [`Json] and [`Text], is kept by nobody. *)
 type page = unit -> [ `Html of int * string | `Json of int * string | `Text of int * string ]
 
-(** Mount an SSR app: [render target] — the request path, plus [?query] (still encoded) when the request
-    has one — is [None] if the path is none of the app's, so the request falls through (to a deeper paw, or
-    the endpoint's own 404), or [Some page]. [page ()] renders, once whoever guards the endpoint has let the
-    request in, with it as {!Conn.current}. The status is 200 for a matched page and 404 when the app's router
-    fell to its not_found page: a real 404 rather than a soft one.
-    {[
-      app (function "/" -> Some (fun () -> `Html (200, "<h1>home</h1>")) | _ -> None)
-    ]} *)
+(** The pages of something that has routes of its own, below [at]. It gets the path, with [?query] if there is one, and says [None] if that
+    is none of its pages. The page is rendered when all who guard the endpoint have let the request in, with it as {!Conn.current}. A page
+    that says that there is no such page has a 404. *)
 val app : ?at:string -> (string -> page option) -> t -> t
 
-(** {1 Matched-phase — runs between a route that matches and its handler} *)
-
-(** Append a paw that runs once a route has matched, before its handler does, and in place of it when it
-    answers. Auth, rate limiting, and business middleware belong here when protecting route handlers, SSR
-    apps, or APIs: they never fire on an unmatched request. It knows the route's {!Conn.path_params}, and
-    what it {!Conn.assign}s is there for the handler.
-
-    Everything that answers a path asks it: the verbs, {!form}, {!app}, {!Static}, {!Websocket}, and a paw
-    of your own that uses {!Conn.enter}. One that answers without {!Conn.enter} is only checked afterwards:
-    the answer is kept back, but what was done is done. *)
-val use_matched : Pipeline.t -> t -> t
-
-(** Append a pipeline that runs once a route has matched, up to the first paw that answers. Prefer this for a
-    small stack such as session loading, login checks, authorization, and response decoration around matched
-    routes. *)
-val pipe_matched : Pipeline.t list -> t -> t
-
-(** So many bytes a body has at most, for all routes that say nothing about it themselves. Without it the server's own limit counts,
-    which is 8 MB. *)
+(** How many bytes a body has at most, for all routes that say nothing about it themselves. Without it that is what the server says. *)
 val max_body : int -> t -> t
 
-(** {1 Introspection} *)
+(** All of them, in the order in which they were added. *)
+val routes : t -> route_info list
 
-(** How the body of a request with this method and path is taken, if the endpoint says anything of it. Compile once, as with {!handler}. *)
-val body : t -> Http.meth -> string -> Body.policy option
+(** A route that tells of all routes, itself among them. *)
+val describe : ?doc:string -> string -> (route_info list -> Pipeline.t) -> t -> t
 
-(** The composed handler paw. Compile-once: contiguous
-    runs of routes are compiled into an O(1) {!Route_table}, so call this at serve and reuse the
-    result per request (never recompile per request). *)
+(** {1 Paws for all routes} *)
+
+(** Asked for every request. *)
+val use : Pipeline.t -> t -> t
+
+(** {!use} for several. *)
+val pipe : Pipeline.t list -> t -> t
+
+(** {!use}, before all that were added so far. *)
+val prepend : Pipeline.t -> t -> t
+
+(** Asked when something is there for the path, before that is run, and instead of it if they answer. They know the {!Conn.path_params}, and what
+    they {!Conn.assign} is there for the handler. That goes for the routes, {!form}, {!app}, {!Static}, {!Websocket}, and for a paw of your
+    own that uses {!Conn.enter}. One that answers without it is looked at afterwards: its answer is kept back, but what it did is done. *)
+val use_matched : Pipeline.t -> t -> t
+
+(** {!use_matched} for several. *)
+val pipe_matched : Pipeline.t list -> t -> t
+
+(** {1 For the server} *)
+
+(** All of it as one paw. The routes are made into tables here, so this is done once, and not for each request. *)
 val handler : t -> Pipeline.t
 
-(** Duplicate (method, exact path) route declarations anywhere in the endpoint, as human-readable
-    messages ([] when clean) — for fail-at-boot validation by {!Paw.serve}. *)
+(** What it says of the body of such a request. Give it the endpoint once, as with {!handler}. *)
+val body : t -> Http.meth -> string -> Body.policy option
+
+(** The routes that are there twice, one sentence for each. *)
 val conflicts : t -> string list
 
-(** The methods this endpoint declares for [path] (a static exact route, or a [:param]/[*splat]
-    pattern that matches), with {!Route_table} matching semantics. The server unions this across every
-    endpoint on the host once they all decline, to answer [405 Method Not Allowed] (with an [Allow]
-    header) and automatic [OPTIONS] rather than a blanket [404]. [[]] when [path] matches no route. *)
+(** For which methods this path is there. *)
 val allowed_methods : t -> path:string -> Http.meth list
-
-(** The endpoint's stable name (as given to {!make}). *)
-val name : t -> string
-
-(** The host patterns this endpoint answers (as given to {!make}). *)
-val hosts : t -> string list

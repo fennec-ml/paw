@@ -3,7 +3,7 @@
     and passes. Matching is by media range, so ["*/*"] and ["application/*"] count; an explicit [q=0]
     on a range refuses it. Parses only when an [Accept] header is present.
 
-    {[ endpoint |> Endpoint.use (Accepts.make [ "application/json" ]) |> Endpoint.post "/" create ]} *)
+    {[ Paw.endpoint () |> Paw.use (Accepts.make [ "application/json" ]) |> Paw.post "/orders" create ]} *)
 
 (** Build the guard. [offered] is the list of media types the endpoint serves
     (e.g. [["application/json"]] or [["text/html"; "application/json"]]). *)

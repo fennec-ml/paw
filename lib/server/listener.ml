@@ -35,7 +35,7 @@ let port ~dev ~tls =
 
 let plain_port () = Option.value (port_of (Setting.name "HTTP_PORT")) ~default:(Ok 80)
 
-(* ──── the sockets ──── *)
+(* the sockets *)
 
 (* So many can wait until they are accepted: all come back at once when a server has begun anew. The system may allow less. *)
 let waiting = 1024
@@ -116,7 +116,7 @@ let open_ ?(beside = false) ?(set_by = Setting.name "PORT") t ~port =
   | exception Unix.Unix_error ((EADDRNOTAVAIL | EAFNOSUPPORT), _, _) ->
     Error (`Bad_plan (Printf.sprintf "%s is %S, and that is no address of this machine" (Setting.name "HOST") (wanted_host ())))
 
-(* ──── what is told of them ──── *)
+(* what is told of them *)
 
 let in_url address = if Unix.is_inet6_addr address then "[" ^ Unix.string_of_inet_addr address ^ "]" else Unix.string_of_inet_addr address
 
@@ -131,7 +131,7 @@ let host = function
   | At (first :: _ as addresses) when not (List.exists (fun a -> a = Unix.inet_addr_any || a = Unix.inet_addr_loopback) addresses) -> in_url first
   | Everywhere | At _ | Socket _ -> "localhost"
 
-(* ---- sockets of others ---- *)
+(* sockets of others *)
 
 external as_file : int -> Unix.file_descr = "%identity"
 

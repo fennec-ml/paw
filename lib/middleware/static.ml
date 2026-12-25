@@ -17,7 +17,7 @@ let key path =
   | [] -> Some "index.html"
   | names -> if List.for_all names_a_file names then Some (String.concat "/" names) else None
 
-(* ---- what is kept of a file ---- *)
+(* what is kept of a file *)
 
 (* one that was changed is not the same in one of these *)
 type stamp = { dev : int; ino : int; size : int; mtime : float; ctime : float }
@@ -81,7 +81,7 @@ let gzip_of cache entry bytes =
     make_room cache;
     Some gzip
 
-(* ---- where they come from ---- *)
+(* where they come from *)
 
 (* Some disks find a name in other letters, too (on a Mac /PRIVATE is /private), where a rule by path sees another one, and Linux
    finds nothing. So the name has to be the one on the disk. [realpath] says that one, but leads through links: the name of a link is
@@ -151,7 +151,7 @@ let from_program cache lookup key =
         entry)
       (lookup key)
 
-(* ---- the answer ---- *)
+(* the answer *)
 
 (* A page names the files that belong to it, so it is asked for each time, which is a 304 as long as it is the same. *)
 let default_cache_control content_type = if String.starts_with ~prefix:"text/html" content_type then "no-cache" else "public, max-age=3600"

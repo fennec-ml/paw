@@ -1,9 +1,8 @@
 (** What stands before the body of a request of HTTP/1: the line with the method, the target and the version, and the headers.
 
     {[
-      let out = Http_parse.make_out () in
-      match Request_head.read ~patience input out with
-      | Head head -> answer (Request_head.to_request ~scheme:"http" ~remote_ip:None head)
+      match Request_head.read ~patience r (Http_parse.make_out ()) with
+      | Head head -> ignore (Dispatch.conn dispatch (Request_head.to_request ~scheme:"http" ~remote_ip:None head))
       | End | Http2 -> ()
       | Refused (status, why) -> refuse status why
     ]} *)

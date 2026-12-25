@@ -338,7 +338,7 @@ let set_route c route = c.route <- route
 let route c = if c.route = "" then None else Some c.route
 let set_path_params (c : t) (ps : (string * string) list) : t = c.path_params <- ps; c
 
-(* ---- between a route and its handler ---- *)
+(* between a route and its handler *)
 
 let guard (c : t) (paw : t -> t) : t = c.guard <- Some paw; c
 

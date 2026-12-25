@@ -2,8 +2,8 @@
 
     {[
       match Ws_handshake.answer ~host req with
-      | Ok { compressed; headers; _ } -> switch_protocols headers; serve ~compressed
-      | Error response -> send response
+      | Ok { headers; _ } -> print_endline (String.concat ", " (List.map fst headers))
+      | Error resp -> Response_writer.whole w resp ~keep_alive:false
     ]} *)
 
 (** What was agreed on: see {!Ws_connection.serve}. *)

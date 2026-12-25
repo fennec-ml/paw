@@ -56,7 +56,7 @@ let%test_unit "one that has come counts, also when the server takes no more [bud
   let answer = request ~net ~meth:"PUT" ~body:(String.make 10_000_000 'x') (Printf.sprintf "http://127.0.0.1:%d/" port) in
   Hunt_unit.check "it does not wait for the rest to go" (answer.status = 413)
 
-(* ---- against a server of our own ---- *)
+(* against a server of our own *)
 
 (* what has come here: how many connections there were, and each request *)
 type seen = { mutable connections : int; mutable asked : string list }
@@ -237,7 +237,7 @@ let%test_unit "one with TLS is kept as well, for whoever trusts the same [budget
   keeping (fun () -> get trusting; get trusting; get trusting; get also; get trusting);
   Hunt_unit.check (Printf.sprintf "%d connections" !connections) (!connections = 2)
 
-(* ---- websockets ---- *)
+(* websockets *)
 
 let paw_ endpoint use =
   Eio_main.run @@ fun env ->

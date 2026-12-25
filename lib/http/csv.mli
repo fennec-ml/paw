@@ -1,20 +1,15 @@
-(** CSV (RFC 4180) — read what spreadsheets write, write what spreadsheets read. Pure.
+(** Tables as spreadsheets write and read them (RFC 4180).
 
     {[
-      (* an upload: one record per data row, cells by header name, line numbers for verdicts *)
-      match Csv.records body with
-      | Error e -> Printf.sprintf "line %d: %s" e.line e.msg
-      | Ok rows ->
-        List.iter (fun (r : Csv.record) -> ignore (Csv.get r "email", r.line)) rows; "ok"
+      let export = Csv.to_string ~bom:true ~neutralize:true [ [ "name"; "region" ]; [ "Ridge"; "north" ] ]
 
-      (* an export: a header and rows → bytes a spreadsheet opens, served as a download *)
-      Paw.download ~content_type:Csv.content_type ~filename:"dens.csv"
-        (Csv.to_string ~bom:true [ [ "name"; "region" ]; [ "Ridge den"; "north" ] ]) conn
+      let emails upload =
+        match Csv.records upload with
+        | Ok rows -> List.map (fun row -> Csv.get row "email") rows
+        | Error e -> failwith (Printf.sprintf "line %d: %s" e.line e.msg)
     ]}
 
-    Reading accepts the real world: quoted cells with [""] escapes, separators and line breaks
-    inside quotes, CRLF / LF / CR line ends, a UTF-8 byte-order mark (Excel's), a missing final line
-    break. Writing quotes only what needs it and ends lines with CRLF, as RFC 4180 says. *)
+    Lines may end in any way, a cell in quotes may have line breaks in it, and the mark that Excel puts before a file is passed over. *)
 
 (** A malformed document: the 1-based [line] where the problem starts and what it is. *)
 type error = { line : int; msg : string }

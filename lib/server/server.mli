@@ -1,4 +1,4 @@
-(** The server. {!Paw.serve} runs it for a program that has nothing else to do; this is for one that has an event loop already, or
+(** The server, of HTTP/1.1 and HTTP/2. {!Paw.serve} runs it for a program that has nothing else to do; this is for one that has an event loop already, or
     wants more to say.
 
     {[

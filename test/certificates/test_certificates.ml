@@ -4,7 +4,7 @@
 let failed = ref false
 let check what ok = Printf.printf "%s %s\n%!" (if ok then "  ok  " else "FAILED") what; if not ok then failed := true
 
-(* ──── a server ──── *)
+(* a server *)
 
 let app names = Paw.endpoint ~name:"web" ~hosts:names () |> Paw.get "/hello" (fun c -> Paw.Conn.text c ("hello over " ^ Paw.Conn.scheme c))
 
@@ -42,7 +42,7 @@ let end_ ?(how = Sys.sigterm) server =
 let log server = In_channel.with_open_bin server.log In_channel.input_all
 let says server words = Hunt_unit.contains (log server) words
 
-(* ──── a visitor ──── *)
+(* a visitor *)
 
 let ask world ?over ~port ~host path =
   Eio.Switch.run @@ fun sw ->
@@ -70,7 +70,7 @@ let within world seconds what is_so =
 
 let is_served world server host = within world 30. (Printf.sprintf "%s is served" host) (fun () -> visit world server host = Ok ())
 
-(* ──── what is to be so ──── *)
+(* what is to be so *)
 
 let on_a_new_machine world =
   let folder = "a/new/machine" in
@@ -170,7 +170,7 @@ let in_development world =
   check "and nothing is ordered or kept" (world.authority.orders = [] && not (Sys.file_exists (Filename.concat world.top "development")));
   end_ server
 
-(* ──── the test ──── *)
+(* the test *)
 
 let rec remove path =
   if Sys.is_directory path then (Array.iter (fun name -> remove (Filename.concat path name)) (Sys.readdir path); Sys.rmdir path) else Sys.remove path

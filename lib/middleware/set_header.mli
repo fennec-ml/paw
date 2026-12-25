@@ -1,8 +1,5 @@
-(** Add fixed headers to every response the endpoint answers (e.g. [X-Powered-By], an app version).
-    Each header is added only if the response doesn't already have it, so a handler's own value wins
-    and no duplicates appear. Cheap: the hook is built once.
+(** Headers for all answers. An answer that has one of them already keeps its own.
 
-    {[ endpoint |> Endpoint.use (Set_header.make [ ("x-powered-by", "paw") ]) |> … ]} *)
+    {[ Paw.endpoint () |> Paw.use (Set_header.make [ ("X-Version", "1.4") ]) |> Paw.get "/" home ]} *)
 
-(** Build the paw adding [(name, value)] headers to answered responses (each only if absent). *)
 val make : (string * string) list -> Pipeline.t

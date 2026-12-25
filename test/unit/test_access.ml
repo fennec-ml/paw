@@ -52,23 +52,8 @@ let%test "to_compact_json: shape + the fields" =
       && has {|"dur_us":1402|} && has {|"bytes":2150|} && has {|"ip":"203.0.113.7"|}
       && has {|"req_id":"ab12-7"|} && has {|"host":"example.com"|})
 
-let%test "compact JSON round-trips the sample" = of_compact_json (to_compact_json sample) = Some sample
+let%test "what is not known is not in it" =
+  let json = to_compact_json { sample with ip = None; req_id = None; referer = None; user_agent = None } in
+  not (List.exists (Hunt_unit.contains json) [ "error"; "ip"; "req_id"; "referer"; "user_agent" ])
 
-let%test "compact JSON round-trips an error event with absent ip/req_id" =
-  let a = { sample with ip = None; req_id = None; error = Some "Failure(\"boom\")"; status = 500 } in
-  of_compact_json (to_compact_json a) = Some a
-
-let%test "compact JSON: error omitted when absent" =
-  let has sub hay = let n = String.length hay and m = String.length sub in let rec go i = i + m <= n && (String.sub hay i m = sub || go (i+1)) in go 0 in
-  not (has "error" (to_compact_json sample))
-
-let%test "json_escape / unescape round-trip a quote + newline + control" =
-  let s = "a\"b\\c\nd\te\001f" in
-  json_unescape (json_escape s) = s
-
-let%test "find_str stops at the unescaped closing quote (an embedded quote survives)" =
-  let a = { sample with path = {|/q?x="y"|} } in
-  (of_compact_json (to_compact_json a)) = Some a
-
-let%test "of_compact_json: garbage → None" = of_compact_json "not json at all" = None
-let%test "of_compact_json: missing mandatory key → None" = of_compact_json {|{"method":"GET","path":"/"}|} = None
+let%test "whatever a client sends, it is JSON" = json_escape "a\"b\\c\nd\te\001f\127\xffg" = {|a\"b\\c\nd\te\u0001f\u007f|} ^ "\u{fffd}g"

@@ -1,9 +1,9 @@
 (** The ports of a server, and what it says about them.
 
     {[
-      match Places.of_env ~dev:true ~tls:false entries with
-      | Ok (where, plan) -> listen where (Port_plan.gateway plan)
-      | Error why -> refuse why
+      match Places.of_env ~dev:true ~tls:false (Host_router.entries router) with
+      | Ok (_, plan) -> Printf.printf "at port %d" (Port_plan.gateway plan)
+      | Error why -> prerr_endline why
     ]} *)
 
 (** What a server tells when it listens. *)

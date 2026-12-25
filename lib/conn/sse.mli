@@ -1,26 +1,30 @@
-(* Server-Sent Events — a long-lived [text/event-stream] response for the browser's [EventSource]:
-   live updates without websocket ceremony (notifications, progress, a tailing log). A thin, correct
-   layer over [Conn.send_chunked]; see the .ml header for the wire rules. *)
+(** Events that the server sends as they happen, for the [EventSource] of a browser: news, progress, a log that goes on. It is less than a
+    websocket, and it is enough where only the server has something to say.
 
-(** A data event (optionally named / id'd / carrying a reconnect hint) or a comment-only keepalive. *)
-type event =
-  | Data of { data : string; event : string option; id : string option; retry : int option }
-  | Comment of string
+    {[
+      let app =
+        Paw.endpoint ()
+        |> Paw.get "/ticks" (fun c ->
+               Sse.stream c (fun ~push ->
+                   for i = 1 to 60 do
+                     push (Sse.data ~event:"tick" ~id:(string_of_int i) "again");
+                     Eio_unix.sleep 1.
+                   done))
+    ]} *)
 
-(** An event with this text. [event] is the name that an [EventSource] listens for, [id] is what it says it had last when it
-    comes back, and [retry] how many milliseconds it waits before that. *)
+type event = Data of { data : string; event : string option; id : string option; retry : int option } | Comment of string
+
+(** An event with this text. [event] is the name that an [EventSource] listens for, [id] is what it says it had last when it comes back,
+    and [retry] how many milliseconds it waits before that. *)
 val data : ?event:string -> ?id:string -> ?retry:int -> string -> event
 
-(** What the browser ignores: it keeps a connection from being closed for its silence. *)
+(** What the browser passes over. *)
 val comment : string -> event
 
-val to_wire : event -> string
-(** The SSE wire form: one [data:] line per payload line (CRLF-safe), optional [event]/[id]/[retry]
-    fields, the blank line that dispatches. *)
-
+(** Sends what is pushed until the function returns. When the browser goes away, what it waits for is cancelled.
+    @param quiet after so many seconds without an event a comment goes out (15): so the server learns that a browser is gone, and no proxy
+    takes the connection for a dead one *)
 val stream : ?quiet:float -> Conn.t -> (push:(event -> unit) -> unit) -> Conn.t
-(** Answer with an event stream: sets [content-type: text/event-stream] + [cache-control: no-cache];
-    the producer pushes events until it returns (it typically loops, blocking on its source). When the
-    browser goes away, what the producer waits for is cancelled.
-    @param quiet after so many seconds without an event a comment goes out, which browsers pass over (15):
-    so the server learns that a browser is gone, and no proxy takes the connection for a dead one. *)
+
+(** As it is on the wire. Whatever is in the text stays in its field. *)
+val to_wire : event -> string

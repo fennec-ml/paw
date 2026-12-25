@@ -1,37 +1,31 @@
-(** CSRF protection (Dream.csrf-grade). A per-session secret guards state-changing requests.
-    {!token} returns a value that is MASKED fresh each render (BREACH-safe), carries an
-    EXPIRY, and is HMAC-signed with the app secret; {!verify} returns a distinguishable
-    {!outcome}; {!make} rejects unsafe requests whose token isn't [Ok]. Constant-time
-    throughout. Requires {!Session.make} earlier in the pipeline.
+(** Tokens in forms, without which nothing is changed: a page of somebody else can make a visitor's browser send a form here, with the
+    cookies, but it cannot know the token. {!Same_origin} does it without tokens, and is enough for pages of today's browsers.
 
     {[
-      (* gate unsafe methods *)
-      Endpoint.pipe
-        [ Session.make ~secret ();
-          Csrf.make ~secret () ]
+      let field c = Printf.sprintf {|<input type="hidden" name="_csrf_token" value="%s">|} (Csrf.token c)
 
-      (* mint a token to embed in a form — secret comes from the paw, not the call site *)
-      let tok = Csrf.token conn
+      let app =
+        Paw.endpoint ()
+        |> Paw.use (Session.make ())
+        |> Paw.use (Csrf.make ())
+        |> Paw.get "/new" (fun c -> Paw.html (Printf.sprintf {|<form method="post">%s<button>Add</button></form>|} (field c)) c)
     ]} *)
 
-(** Why a token did or didn't validate. [Expired]/[Wrong_session] occur in normal use (an
-    aged-out form or session); [Invalid] indicates a bad signature or forged payload. *)
-type outcome = Ok | Expired | Wrong_session | Invalid
+(** Answers POST, PUT, DELETE and all others that change something with a 403, unless a token comes with it, in a header or in a field
+    of the form. {!Session.make} has to come before.
+    @param secret what the tokens are signed with, else a key that is made from {!Secret}
+    @param safe the methods that need none *)
+val make : ?secret:string -> ?field:string -> ?header:string -> ?safe:string list -> unit -> Pipeline.t
 
-(** A fresh, embeddable token, valid for [valid_for] seconds (default 3600); mints the session secret
-    on first use. The signing secret is read from the conn (stashed by {!make}), so a form-render is
-    just [token conn]; pass [~secret] only to override or when calling without the paw in scope. *)
+(** One for the visitor's session. It is another one each time, so that nobody can guess it from the size of compressed pages (BREACH).
+    @param valid_for so many seconds, an hour otherwise
+    @param secret only without {!make} *)
 val token : ?secret:string -> ?valid_for:float -> Conn.t -> string
 
-(** [Some] a token when the conn can mint one (the Csrf + Session paws ran), else [None] — a form
-    renderer embeds a CSRF field only when CSRF is active, without raising. *)
+(** [None] where {!make} has not been, for whatever renders forms of which some are guarded and some are not. *)
 val token_opt : ?valid_for:float -> Conn.t -> string option
 
-(** Validate a submitted token against the app [secret] and the session secret. *)
-val verify : secret:string -> Conn.t -> string -> outcome
+(** What {!make} finds. All but the last happen to honest visitors, too. *)
+type outcome = Ok | Expired | Wrong_session | Invalid
 
-(** The CSRF paw: verify the token on unsafe methods (from the [header] or a body [field]),
-    answer 403 unless it is [Ok], decline on [safe] methods. [secret] defaults to the app secret's
-    CSRF key (resolved as {!Session.make}'s; production needs [PAW_SECRET], see {!Secret}). *)
-val make :
-  ?secret:string -> ?field:string -> ?header:string -> ?safe:string list -> unit -> Pipeline.t
+val verify : secret:string -> Conn.t -> string -> outcome

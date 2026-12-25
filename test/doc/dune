@@ -1,0 +1,35 @@
+; The compiler reads every example of the documentation.
+
+(executable
+ (name extract)
+ (modules extract))
+
+(library
+ (name names)
+ (modules names)
+ (wrapped false)
+ (libraries paw))
+
+(rule
+ (deps
+  (glob_files_rec ../../lib/*.mli))
+ (action
+  (with-stdout-to
+   examples.ml
+   (run ./extract.exe %{deps}))))
+
+; Of the warnings only those that tell of a missing argument or a missing case.
+
+(library
+ (name examples)
+ (modules examples)
+ (modes byte)
+ (flags
+  (:standard -w -a+5+6+8+10))
+ (libraries names paw eio_main eio.unix))
+
+(rule
+ (alias runtest)
+ (deps examples.cma)
+ (action
+  (progn)))

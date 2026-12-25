@@ -2,11 +2,7 @@
     once at startup from a pre-validated pattern list; lookup is pure. See [host_trie.ml] for the
     algorithm. Used internally by {!Host_router}; the router's API does not expose the trie.
 
-    {[
-      (* Host_router.build feeds the validated, Any-stripped patterns in: *)
-      let trie = Host_trie.build [ (Host_pattern.Exact "admin.acme.com", admin_ep) ] in
-      Host_trie.lookup trie ~host:"admin.acme.com" (* Some admin_ep *)
-    ]} *)
+    {[ let trie = Host_trie.build [ (Host_pattern.Exact "admin.example.com", admin) ] in Host_trie.lookup trie ~host:"admin.example.com" ]} *)
 
 (** An immutable reversed-label trie mapping host patterns to endpoint payloads. *)
 type 'ep t

@@ -1,9 +1,8 @@
 (** The address of a client, of IPv4 or IPv6: which rules it falls under, and whom a limit counts.
 
     {[
-      let office = Ip.within (List.map Ip.range [ "203.0.113.0/24"; "2001:db8:7::/48" ]) in
-      office "203.0.113.9"                 (* true *)
-      Ip.counts_as "2001:db8:1:2:3:4:5:6"  (* "2001:db8:1:2::/64" *)
+      let is_office = Ip.within (List.map Ip.range [ "203.0.113.0/24"; "2001:db8:7::/48" ])
+      let () = assert (is_office "203.0.113.9" && Ip.counts_as "2001:db8:1:2:3:4:5:6" = "2001:db8:1:2::/64")
     ]} *)
 
 (** Addresses that begin with the same bits. *)

@@ -1,4 +1,6 @@
-(** How long a client is waited for that does not go on: see {!Server.run} for what it gets that time for. *)
+(** How long a client is waited for that does not go on: see {!Server.run} for what it gets that time for.
+
+    {[ let line env r = Patience.wait (Patience.seconds (Eio.Stdenv.mono_clock env) 30.) (fun () -> Eio.Buf_read.line r) ]} *)
 
 type t = { timeout : Eio.Time.Timeout.t; seconds : float; now : unit -> float  (** of a clock that only goes on *) }
 

@@ -55,7 +55,7 @@ let () =
     check "its names" (Paw_path.names path = "t" :: tag :: page :: whole)
   done
 
-(* ──── at a server ──── *)
+(* at a server *)
 
 let answer endpoint path = (Paw.run (Endpoint.handler endpoint) (Http.make_request ~meth:GET ~path ())).body
 

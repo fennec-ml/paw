@@ -3,9 +3,7 @@
 
     {[
       let hello = Peer.beginning peer ~whole:Sni.is_whole in
-      match Sni.host_of_client_hello hello with
-      | Some host -> certificate_for host
-      | None -> the_usual_one    (* it does not say *)
+      Option.value (Sni.host_of_client_hello hello) ~default:"it does not say"
     ]} *)
 
 (** The name in this hello, as the client writes it. *)

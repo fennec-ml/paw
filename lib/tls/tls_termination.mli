@@ -8,9 +8,7 @@
     ]}
     For SNI across several tenants, build one config from many chains:
     {[
-      let tls =
-        Tls_termination.server_of_chains
-          [ Tls_termination.chain_of_pem ~cert ~key; (* … *) ]
+      let tls = Tls_termination.server_of_chains [ Tls_termination.chain_of_pem ~cert ~key ]
     ]} *)
 
 (** A loaded server TLS configuration (a {!Tls.Config.server}). *)

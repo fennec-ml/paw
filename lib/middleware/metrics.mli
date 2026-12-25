@@ -1,10 +1,12 @@
 (** How many requests there were, and how long they took: for Prometheus, or for a function of your own.
 
     {[
-      let metrics = Metrics.prometheus () in
-      Endpoint.make ~name:"web" ()
-      |> Endpoint.use metrics.count
-      |> Endpoint.get "/metrics" (Paw.seq [ Bearer_auth.make ~realm:"metrics" is_ours; metrics.page ])
+      let metrics = Metrics.prometheus ()
+
+      let app =
+        Paw.endpoint ()
+        |> Paw.use metrics.count
+        |> Paw.get "/metrics" (Paw.seq [ Bearer_auth.make ~realm:"metrics" ~verify:is_ours (); metrics.page ])
     ]} *)
 
 (** [count] is a paw that counts what passes it, and [page] answers with all that it has counted. *)

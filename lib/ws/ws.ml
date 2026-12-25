@@ -71,7 +71,7 @@ let write_frame ?mask w { fin; rsv1; opcode; payload } =
     string w mask;
     string w (Bytes.unsafe_to_string bytes)
 
-(* ---- how it is closed (§7.4) ---- *)
+(* how it is closed (§7.4) *)
 
 let close_frame ?(reason = "") code =
   (* 125 bytes at most, and no letter cut in half *)

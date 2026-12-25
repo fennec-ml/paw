@@ -2,7 +2,7 @@
 
     {[
       let deflaters = Flate.keep (fun () -> Zlib.create_deflate ~level:3 ~window_bits:31 ()) in
-      Flate.using deflaters (fun stream -> Flate.reset stream; Flate.run stream text Finish)
+      Flate.using deflaters (fun stream -> Flate.reset stream; Flate.run stream page Finish)
     ]} *)
 
 (** One of zlib, with the buffers that it works in. *)

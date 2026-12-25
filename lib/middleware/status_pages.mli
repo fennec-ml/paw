@@ -1,15 +1,11 @@
-(** Give error responses a body when the handler left it empty. A handler can [Conn.set_status 403 c]
-    (or 422, 429, …) without writing a body; this fills in ["<code> <reason>"] as text, or — with
-    [render] — branded HTML/JSON pages. Only touches responses with status >= 400 and an empty body,
-    so successful responses pass straight through. Cheap: the hook is built once.
+(** Words for an error that has none: a handler says only [Paw.set_status 403 c], and the visitor sees ["403 Forbidden"], or a page of
+    yours. What goes wrong outside of the handlers, such as a path that there is not, is for [~on_error] of {!Paw.serve}.
 
-    (Routing 404s and uncaught handler exceptions are rendered by {!Server}'s [~on_error] funnel; this
-    paw covers error statuses a handler sets on its own conn.)
+    {[
+      let page status = Some (Printf.sprintf "<h1>%s</h1>" (Http.reason_phrase status))
+      let app = Paw.endpoint () |> Paw.use (Status_pages.make ~content_type:"text/html; charset=utf-8" ~render:page ()) |> Paw.get "/" home
+    ]} *)
 
-    {[ endpoint |> Endpoint.use (Status_pages.make ()) |> … ]} *)
-
-(** Build the paw filling empty error bodies. [render status] returns a custom body for [status]
-    ([None] falls back to the default ["<code> <reason>"] text); omit it for the default everywhere.
-    [content_type] is set on the generated body when the response has none (default
-    ["text/plain; charset=utf-8"]; pass ["text/html; charset=utf-8"] for HTML [render]ed pages). *)
+(** @param render the text for a status, or [None] for the usual words
+    @param content_type of what is filled in, plain text otherwise *)
 val make : ?content_type:string -> ?render:(int -> string option) -> unit -> Pipeline.t

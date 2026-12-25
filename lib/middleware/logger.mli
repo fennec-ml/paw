@@ -1,42 +1,26 @@
-(** The HTTP access logger — one structured event ({!Access.t}), rendered in the format the
-    environment calls for. A thin rendering + wiring layer over {!Access} (which the server captures
-    once per request, with the final status + post-gzip size + microsecond duration).
+(** A line for each request, when its answer was sent.
 
-    {[ (* dev: pretty, colourised; prod: NDJSON; both auto-selected by env *)
-       Endpoint.pipe [ Request_id.make (); Logger.make () ]
+    {[
+      let app = Paw.endpoint () |> Paw.use (Logger.make ())
+      let of_errors = Logger.make ~format:(Own (fun a -> if Access.is_error a then a.path else "")) ()
+    ]} *)
 
-       (* force a format / a sink *)
-       Logger.make ~format:Logfmt ()
-       Logger.make ~sink:(output_string my_log_file) () ]}
-
-    The logger PAW installs a per-request sink that the server invokes AFTER {!Responder.finalize}, so
-    the line carries the real post-gzip byte count (a paw runs before finalize and could not see it).
-    For a server you drive directly, pass {!sink} as [Server.run ~on_access]. *)
-
-(** The output format. *)
 type format =
-  | Pretty   (** aligned, colourised columns for a human at a TTY (the dev default) *)
-  | Json     (** NDJSON — one object per line, for a log shipper (the prod default) *)
-  | Logfmt   (** [key=value] pairs; values with spaces are quoted *)
-  | Apache   (** the combined access-log line *)
-  | Own of (Access.t -> string)  (** a line of your own *)
+  | Pretty  (** in columns and with colours, for whoever sits in front of it: what a server in development does *)
+  | Json  (** an object on each line, for a program that collects them: what a server in production does *)
+  | Logfmt  (** [key=value], with quotes around a value that needs them *)
+  | Apache  (** the combined format, which most tools for logs know *)
+  | Own of (Access.t -> string)
 
-(** Build the logger paw. It installs a per-request access-log sink on the conn; the server calls it
-    once the response is finalized.
-
-    Without [format] it is {!Pretty} in development and {!Json} in production ({!Setting.is_dev}).
-
-    [sink] overrides the per-format default destination and receives the plain line (never colour
-    codes). The defaults: {!Pretty} → stderr (colourised when stderr is a TTY and [NO_COLOR] is
-    unset); {!Json} / {!Logfmt} / {!Apache} / {!Own} → stdout. Each default sink appends a newline. *)
+(** Tells of the requests that come past it.
+    @param sink gets each line without its end, and without colours. Otherwise {!Pretty} goes to stderr, with colours if that is a
+    terminal and [NO_COLOR] is not set, and all others to stdout. *)
 val make : ?format:format -> ?sink:(string -> unit) -> unit -> Pipeline.t
 
-(** The renderer as a plain [Access.t -> unit] — pass it as [Server.run ~on_access] for a server you
-    drive yourself (same [?format] / [?sink] semantics as {!make}). *)
+(** The same for [on_access] of {!Server.run}, which tells of all requests of a server. *)
 val sink : ?format:format -> ?sink:(string -> unit) -> unit -> Access.t -> unit
 
-(** [render ?color fmt a] renders one event to a single line (no trailing newline). [color] (default
-    [false]) only affects {!Pretty}. Exposed for testing / custom wiring. *)
+(** The line, without its end. Only {!Pretty} has colours, and none unless they are asked for. *)
 val render : ?color:bool -> format -> Access.t -> string
 
 (** What {!make} and {!sink} do without a [format], for a framework that shows the requests in its own way. *)

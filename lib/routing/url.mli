@@ -1,26 +1,16 @@
-(** The app's own absolute URLs — Meteor's [Meteor.absoluteUrl], per endpoint. An email, a feed, a
-    canonical link or a payment provider's return address needs the public base of the site it points
-    into, and with several endpoints (a storefront and a back room) each has its own.
+(** Whole addresses of the app's own pages, for mails, feeds, and the way back from somebody who takes payments.
 
-    [absolute ~endpoint:"admin" "/stock"] → ["http://localhost:9135/stock"] in development, and
-    ["https://admin.example.com/stock"] in production. The base of an endpoint resolves, first hit wins:
-    + [PAW_URL_<NAME>] (the endpoint's name upper-cased, [-] → [_]) — set it per deployment;
-    + [PAW_URL], for the PRIMARY endpoint (the first one served) only;
-    + what the server registered at boot: in development the port each endpoint really listens on; in
-      production its exact host (a [~hosts:["shop.example.com"]] endpoint), https when TLS is on;
-    + [PAW_URL];
-    + ["http://localhost"].
+    {[ let link order = Url.absolute ~endpoint:"admin" ("/orders/" ^ order) (* http://localhost:4001/orders/42, or https://admin.example.com/orders/42 *) ]}
 
-    A catch-all endpoint ([~hosts:["*"]]) has no host to derive in production — give it [PAW_URL]
-    (or [PAW_URL_<NAME>]). Lookups are a read of an immutable table; registration happens once. *)
+    In development it is the port at which the endpoint listens. In production it is its host, with https if the server has certificates.
+    Behind a proxy, or for an endpoint for all hosts, the server cannot know it: then [PAW_URL_ADMIN] says it for the endpoint ["admin"],
+    and [PAW_URL] for the first one, and for all others of which nothing is known. *)
 
-(** [absolute ?endpoint path] — [path] (["/orders/42"], or [""]) under the endpoint's base. Without
-    [~endpoint] it is the primary endpoint. A [path] without a leading ['/'] gets one. *)
+(** [path] at this endpoint, or at the first one. *)
 val absolute : ?endpoint:string -> string -> string
 
-(** [base ?endpoint ()] — the endpoint's base URL, no trailing slash. *)
+(** Without a path, and without a slash at the end. *)
 val base : ?endpoint:string -> unit -> string
 
-(** [register bases] — the framework's hook ({!Paw.serve} calls it once the endpoints listen): the
-    (endpoint name, base URL) pairs, primary first. An app never calls it. *)
+(** What {!Paw.serve} does as soon as it listens: the name of each endpoint and where it is, the first one first. *)
 val register : (string * string) list -> unit

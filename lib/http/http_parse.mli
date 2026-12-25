@@ -1,38 +1,35 @@
-(** The zero-copy request-HEAD parser — paw's one hand-crafted C hot path (see
-    {!file:http_parse_stubs.c}). Scans the request line + headers in place over an Eio buffer (a
-    Bigarray) and writes byte offsets into a caller-preallocated int array: zero allocation, no global
-    state, fully reentrant (each connection/domain parses its own buffer + output, so it is
-    parallel-safe with no synchronization), and crash-safe (every byte read is bounds-checked in C —
-    malformed input returns a code, never a fault). Used only by {!Server.read_request}. *)
+(** Finds the parts of the head of a request of HTTP/1 where it lies. This is in C, as all that is before the first handler has to go
+    through it, and it allocates nothing: it says where each part begins and how long it is, in an array that is there already.
 
-(** [parse buf off len out maxh] parses the request HEAD in [buf]'s window [[off, off+len)] into [out]
-    (which must have capacity {!out_size}, i.e. [7 + 4*maxh]). On success returns the number of bytes
-    the head occupies (advance the reader by exactly this); the [out] layout is then:
+    {[
+      let text = "GET /a HTTP/1.1\r\nHost: b\r\n\r\n"
+      let out = Http_parse.make_out ()
+      let n = Http_parse.parse (Bigstringaf.of_string ~off:0 ~len:(String.length text) text) 0 (String.length text) out Http_parse.max_headers
+      let () = assert (n = String.length text && String.sub text out.(2) out.(3) = "/a" && out.(6) = 1)
+    ]} *)
+
+(** [parse buffer offset length out max_headers] gives how many bytes the head has, or one of the three numbers below. In [out] there is
+    then:
     {v
-      out.(0),out.(1)  method  offset,len
-      out.(2),out.(3)  target  offset,len   (raw request-target: path[?query], not yet split)
-      out.(4),out.(5)  version offset,len
-      out.(6)          header count
-      header i:  out.(7+4i+0..3) = name_off, name_len, value_off, value_len  (value OWS-trimmed)
+      0, 1    where the method begins and its length
+      2, 3    the target, with its query
+      4, 5    the version
+      6       how many headers there are
+      7 + 4i  where the name of header i begins, its length, where its value begins, and its length, without the spaces around it
     v}
-    All offsets are absolute into [buf]. On failure returns {!incomplete} (head not fully buffered —
-    read more and call again), {!malformed} (answer 400), or {!too_many} (more headers than [maxh]). *)
+    It reads nothing beyond [length], and any number of domains may call it, each with an array of its own. *)
 external parse : Bigstringaf.t -> int -> int -> int array -> int -> int = "paw_http_parse" [@@noalloc]
 
-(** Returned by {!parse} when the head is not yet fully buffered. *)
+(** It is not all there yet. *)
 val incomplete : int
 
-(** Returned by {!parse} on a malformed request line / head. *)
+(** It is none. *)
 val malformed : int
 
-(** Returned by {!parse} when the head has more headers than the output array can hold. *)
+(** It has more headers than fit. *)
 val too_many : int
 
-(** The header cap passed as [maxh] to {!parse} (mirrors the prior [max_header_count]). *)
 val max_headers : int
 
-(** The required length of the [out] array for {!parse} ([7 + 4 * max_headers]). *)
-val out_size : int
-
-(** A fresh, correctly-sized [out] scratch array — allocate one per connection and reuse it. *)
+(** Has room for {!max_headers}. A connection needs one for all of its requests. *)
 val make_out : unit -> int array

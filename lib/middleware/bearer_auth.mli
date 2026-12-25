@@ -5,7 +5,7 @@
     For protected routes attach it with {!Endpoint.use_matched}/{!Endpoint.pipe_matched} (guards real
     matches, keeps unrelated paths a 404); use the always phase to require a token on every request.
 
-    {[ endpoint |> Endpoint.pipe_matched [ Bearer_auth.make ~verify:(fun t -> Db.valid_token t) () ] ]} *)
+    {[ Paw.endpoint () |> Paw.post "/orders" create |> Paw.use_matched (Bearer_auth.make ~verify:is_ours ()) ]} *)
 
 (** Build the bearer-auth paw. [verify token] decides validity — do the lookup there (it may do IO),
     and compare secrets in constant time to avoid a timing oracle. [realm] (default ["Restricted"])

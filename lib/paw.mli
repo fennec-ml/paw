@@ -1,115 +1,36 @@
-(** Paw — a small, complete HTTP toolkit for OCaml on Eio. No cohttp, no Lwt.
-
-    {2 One primitive}
-
-    A {b paw} is a [Conn.t -> Conn.t]: given a connection it either {e answers} the request or
-    {e declines} (passing it through untouched). Routes, middleware, static serving, the websocket
-    upgrade — every piece is a paw. Compose them with {!seq}; the first to answer wins and the rest
-    are skipped. {!run} drives a pipeline in memory (handy for tests); {!Server.run} drives it over a
-    real Eio socket.
+(** A web server and all that belongs to it, for OCaml on Eio.
 
     {[
       let app =
         Paw.endpoint ()
         |> Paw.use (Paw.Logger.make ())
-        |> Paw.get "/" (fun c -> c |> Paw.html "<h1>hello</h1>")
-        |> Paw.get "/users/:id" (fun c ->
-               c |> Paw.text ("user " ^ Paw.segment c "id"))
+        |> Paw.get "/" (Paw.html "<h1>Hello</h1>")
+        |> Paw.get "/users/:id" (fun c -> Paw.text ("This is user " ^ Paw.segment c "id") c)
 
       let () = Paw.serve [ app ]
     ]}
 
-    {2 How it's organized}
+    There is one thing to know: a {b paw} is a function from a connection to a connection. It answers the request, or it passes the
+    connection on. A handler, a guard, the files of a folder, a log and a websocket are all paws, so all of them go together. The first
+    one that answers is the last one that is asked. *)
 
-    This module is the {e entire} public surface — you only ever open [Paw]. The implementation is
-    split by concern into folders so it stays easy to find: [http/] (the vocabulary), [conn/] (the
-    carrier), [pipeline/] (the algebra + routing), [routing/] (virtual hosts), [middleware/] (the
-    battery), [ws/] (websockets), [server/] (the Eio runtime), [tls/] (HTTPS/ACME). *)
-
-(** {1 The pipeline primitive}
-
-    A paw is [type t = Conn.t -> Conn.t]; compose with {!seq} (the first to answer wins). {!run}
-    drives a pipeline to a response in memory (for tests); {!serve} / {!Server.run} drive it over a
-    socket. The verbs that build apps ({!get}/{!use}/…) are below; the raw route-as-paw forms are
-    under {!Route}. *)
 type t = Conn.t -> Conn.t
 
-(** Compose paws left-to-right; the first to answer wins, the rest are skipped. *)
-val seq : t list -> t
+(** {1 The server} *)
 
-(** The identity paw — declines everything (the unit of {!seq}). *)
-val pass : t
+(** Serves these endpoints until the process is told to stop (SIGTERM or SIGINT), and lets the requests that have begun come to their end.
+    It speaks HTTP/1.1, HTTP/2 and websockets, and uses all cores.
 
-(** [under prefixes paw] runs [paw] only for requests whose path is one of [prefixes] or below it
-    (segment boundaries: ["/admin"] covers [/admin] and [/admin/x], never [/administrator]); every
-    other request passes through untouched. No way to write a path passes it by: [//admin/x] and
-    [/%61dmin/x] are [/admin/x] for it as for the routes, see {!Conn.path}. Scope a session + CSRF to the
-    private screens so public
-    pages carry no cookie:
-    {[
-      |> Paw.use (Paw.under [ "/admin"; "/account" ] (Paw.seq [ Paw.Session.make (); Paw.Csrf.make () ]))
-    ]} *)
-val under : string list -> t -> t
+    In development it is there for this machine only, at port 4000, and each endpoint has a port of its own behind that. In production
+    ([PAW_ENV=production]) it listens at every address, at the port in [PAW_PORT] or [PORT], or else at 80. With a certificate that is 443,
+    and whoever comes to port 80 is sent on.
 
-(** [except prefixes paw] — the dual of {!under}: run [paw] for every request EXCEPT those at or below
-    one of [prefixes] (same segment-boundary rule). Guard a whole endpoint but its ways in:
-    {[
-      |> Paw.use (Paw.except [ "/login"; "/signup"; "/invite" ] (Accounts.require_user ~redirect:"/login" ()))
-    ]} *)
-val except : string list -> t -> t
-
-(** Run a pipeline to a response — an unanswered conn becomes a 404. Handy for pure tests. *)
-val run : t -> Http.request -> Http.response
-
-(** Run a pipeline over a request, returning the final conn (e.g. to inspect a websocket upgrade). *)
-val run_conn : t -> Http.request -> Conn.t
-
-(** A paw from a [request -> response option] (e.g. static files): answers on [Some], else declines. *)
-val fallthrough : (Http.request -> Http.response option) -> t
-
-(** {1 Route-as-paw primitives}
-
-    Build a single self-contained route — a paw that answers one method+path and declines otherwise —
-    for mounting (via {!use}) or composing. An app reaches for the {!Endpoint} verbs ({!get}/{!post}/…);
-    these are for reusable, mountable routes (what the accounts paws emit). *)
-module Route : sig
-  (** A route on an explicit method. The pattern may contain [:name] / trailing [*rest] captures. *)
-  val on : Http.meth -> string -> t -> t
-
-  (** A GET route. *)
-  val get : string -> t -> t
-
-  (** A POST route. *)
-  val post : string -> t -> t
-
-  (** A PUT route. *)
-  val put : string -> t -> t
-
-  (** A DELETE route. *)
-  val delete : string -> t -> t
-
-  (** A PATCH route. *)
-  val patch : string -> t -> t
-end
-
-(** {1 Serve — the one-call entry point}
-
-    [serve endpoints] builds a {!Host_router} from [endpoints] and runs it over Eio, owning the event
-    loop (the [app.listen] of Paw).
-
-    HTTPS needs one argument: [?tls] is a certificate of your own ({!Tls_termination}, also several, of
-    which each visitor gets the one for the name that is asked for), and [?acme] orders them from Let's
-    Encrypt for the hosts of the endpoints and keeps them up ({!Acme}). With either one a server in
-    production serves https at port 443, and at port 80 sends everybody on to it.
-
-    It listens at every address of the machine in production, IPv4 and IPv6, and in development for
-    this machine only; [PAW_HOST] sets another address. The port comes from [PAW_PORT], else in
-    production from [PORT], else it is 80, or 443 with a certificate, and 4000 in development;
-    [PAW_HTTP_PORT] sets the one that sends visitors on. A line on stderr says where it listens,
-    unless [?on_listen] does something else with that.
-
-    A clashing route table, a busy port or an address that is none prints a message and exits. For finer
-    control — your own Eio env, a prebuilt router — use {!Host_router.build} + {!Server.run}. *)
+    What is wrong with the endpoints, such as the same route twice, or with the port, is told on stderr, and the process ends.
+    {!Server.run} is for a program that has more to say, or an event loop of its own.
+    @param tls a certificate that you have, or several, of which each visitor gets the one for the name that is asked for
+    @param acme orders certificates of Let's Encrypt for the hosts of the endpoints, and renews them
+    @param on_error the answers to what goes wrong: {!Request_error.as_text} without it, and {!json_errors} for an API
+    @param on_listen gets the addresses, which are told on stderr otherwise *)
 val serve :
   ?tls:Tls_termination.t ->
   ?acme:Acme.config ->
@@ -118,62 +39,143 @@ val serve :
   Endpoint.t list ->
   unit
 
-(** A ready-made [~on_error] for {!serve} that renders framework errors (404/405/500/503) as
-    [{"error":…,"status":…}] JSON instead of plain text — for an API:
-    [Paw.serve ~on_error:Paw.json_errors apps]. The plain-text default needs no wiring. *)
+(** [{"error":"Not Found","status":404}] and the like. *)
 val json_errors : Request_error.t -> Http.response
 
-(** {1 The connection} *)
+(** {1 An endpoint}
 
-(** The per-request carrier: the parsed request, the response being built, path params, and typed
-    request-scoped state. Every paw reads and writes through a {!Conn.t}. *)
-module Conn = Conn
+    An app begins with {!endpoint}, and all else is added to it with [|>]. *)
 
-(** Typed, request-scoped key/value state threaded along a pipeline (e.g. the request id from
-    {!Request_id}, the signed-in user). *)
-module Assigns = Assigns
+(** Nothing yet.
+    @param name for the log, and for {!Url}
+    @param hosts which it answers for: ["example.com"], ["*.example.com"], or all of them (["*"]), as it is without this *)
+val endpoint : ?name:string -> ?hosts:string list -> unit -> Endpoint.t
 
-(** {1 Handler shortcuts}
+(** {2 Routes}
 
-    The verbs reached for in nearly every paw, lifted to [Paw.] from {!Conn}. {b Reads} pull a value
-    out (conn-first); {b writes} thread the connection through (conn-{e last}), so a handler reads
-    once, then pipes the response — Elixir/Plug style:
+    [:name] stands for one part of the path, and [*rest] at the end for all that follow; {!segment} has what they stand for. How many routes
+    there are makes no difference to a request. A path that is there for other methods only is a 405.
+    @param doc what it is for, see {!describe}
+    @param body how large a body it takes, and whether the handler gets it whole or reads it while it comes in: {!Body.policy} *)
+
+val get : ?doc:string -> string -> t -> Endpoint.t -> Endpoint.t
+val post : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
+val put : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
+val delete : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
+val patch : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
+
+(** GET and POST in one: a form, and what is done with it. *)
+val form : ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
+
+(** A route that tells of all routes, so that what is said of an API is always what it has.
+
+    {[
+      Paw.endpoint ()
+      |> Paw.post "/orders" ~doc:"a new order" create
+      |> Paw.describe "/" (fun routes ->
+             Paw.text (String.concat "\n" (List.map (fun (r : Paw.Endpoint.route_info) -> r.path ^ ": " ^ r.doc) routes)))
+    ]} *)
+val describe : ?doc:string -> string -> (Endpoint.route_info list -> t) -> Endpoint.t -> Endpoint.t
+
+(** The pages of something that has routes of its own, below [at]. It gets the path, with [?query] if there is one, and says [None] if that
+    is none of its pages. The page is rendered when all who guard the endpoint have let the request in.
+
+    {[ Paw.endpoint () |> Paw.app (function "/" -> Some (fun () -> `Html (200, "<h1>Hello</h1>")) | _ -> None) ]} *)
+val app : ?at:string -> (string -> Endpoint.page option) -> Endpoint.t -> Endpoint.t
+
+(** How many bytes a body has at most, for all routes that say nothing about it themselves. Without it that is 8 MB. *)
+val max_body : int -> Endpoint.t -> Endpoint.t
+
+(** {2 Paws for all routes} *)
+
+(** Asked for every request, in the order in which they are added. *)
+val use : t -> Endpoint.t -> Endpoint.t
+
+(** Asked when a route has matched, before its handler: the place for who may do what. What is not there stays a 404, and nobody is asked
+    for a password for it.
+
+    {[ Paw.endpoint () |> Paw.get "/" home |> Paw.use_matched (Paw.Basic_auth.make ~username:"admin" ~password:secret ()) ]} *)
+val use_matched : t -> Endpoint.t -> Endpoint.t
+
+(** {!use}, before all that were added so far. *)
+val prepend : t -> Endpoint.t -> Endpoint.t
+
+(** {!use} for several. *)
+val pipe : t list -> Endpoint.t -> Endpoint.t
+
+(** {!use_matched} for several. *)
+val pipe_matched : t list -> Endpoint.t -> Endpoint.t
+
+(** {1 What a request says}
+
+    More of it is in {!Conn}. *)
+
+(** What [:name] in the route stands for. A name that the route does not have is a mistake in the program, and raises [Invalid_argument]. *)
+val segment : Conn.t -> string -> string
+
+(** A value of this name, from the route, or else from the query, or else from the form. *)
+val param : Conn.t -> string -> string option
+
+val query : Conn.t -> string -> string option
+val body_param : Conn.t -> string -> string option
+val header : Conn.t -> string -> string option
+val cookie : Conn.t -> string -> string option
+
+(** The token of [Authorization: Bearer …]. *)
+val bearer : Conn.t -> string option
+
+(** The body. It can be read once. *)
+val body : Conn.t -> Body.source
+
+(** A file of a form, by the name of its field. {!Conn.each_part} is for those that are too large for the memory. *)
+val file : Conn.t -> string -> Multipart.part option
+
+val files : Conn.t -> Multipart.part list
+
+(** {1 The answer}
+
+    The connection comes last, so an answer is put together with [|>]:
 
     {[
       let create c =
-        let title = Option.value (Paw.param c "title") ~default:"" in
-        c |> Paw.set_status 201 |> Paw.set_cookie "sid" sid |> Paw.json (encode title)
-    ]}
+        match Paw.body_param c "title" with
+        | None -> c |> Paw.text ~status:422 "It needs a title."
+        | Some title -> c |> Paw.set_status 201 |> Paw.set_header "Location" ("/tasks/" ^ title) |> Paw.json "{}"
+    ]} *)
 
-    Reach for {!Conn} directly for the long tail (files, streaming, raw header lists, …). *)
+val html : ?status:int -> ?headers:(string * string) list -> string -> t
+val text : ?status:int -> ?headers:(string * string) list -> string -> t
 
-(** Reads — point-free aliases of {!Conn}; go-to-definition and stack traces land there. [param]
-    checks path, then query, then form body; [segment c "slug"] is the matched route's [:slug] as a
-    plain string; [bearer] the [Authorization: Bearer] token; [file]/[files] read uploaded multipart
-    parts. *)
-include module type of struct
-  let param = Conn.param
-  let segment = Conn.segment
-  let bearer = Conn.bearer
-  let query = Conn.query
-  let cookie = Conn.cookie
-  let header = Conn.req_header
-  let body_param = Conn.body_param
-  let file = Conn.file
-  let files = Conn.files
-end
+(** The text is JSON already: which library makes it is up to you. *)
+val json : ?status:int -> ?headers:(string * string) list -> string -> t
 
-(** The body, to be read once. With [~body:(`Stream n)] at the route it is still on its way: see {!Body}. *)
-val body : Conn.t -> Body.source
+(** Anything else. *)
+val send : ?status:int -> ?headers:(string * string) list -> content_type:string -> string -> t
 
-(** Set the status code of the response. The answer that follows has it: [c |> Paw.set_status 201 |> Paw.json body]. Alone it
-    answers with an empty body. *)
-val set_status : int -> Conn.t -> Conn.t
+(** Without [status] it is a 303 after a form, so that the browser goes on with GET, and a 302 after a GET. *)
+val redirect : ?status:int -> string -> t
 
-(** Add a response header. *)
-val set_header : string -> string -> Conn.t -> Conn.t
+(** A file, sent as it is read. With [download] the browser keeps it under this name. The path is one of the program's own: for names that
+    come from a visitor there is {!Static}. *)
+val send_file : ?content_type:string -> ?download:string -> path:string -> t
 
-(** Set a response cookie ([http_only] + [SameSite=Lax] by default); see {!Conn.set_cookie}. *)
+(** Something that was made here, for the browser to keep as a file. *)
+val download : ?content_type:string -> filename:string -> string -> t
+
+(** Events, sent as they happen, for the [EventSource] of a browser: see {!Sse}.
+
+    {[ Paw.get "/news" (Paw.sse (fun ~push -> Seq.iter (fun line -> push ~event:"news" line) (rows_of "news"))) ]} *)
+val sse : (push:(?event:string -> ?id:string -> ?retry:int -> string -> unit) -> unit) -> t
+
+val respond : Http.response -> t
+
+(** The three of these answer nothing: they are kept for the answer that follows. *)
+
+val set_status : int -> t
+val set_header : string -> string -> t
+
+(** Only the server reads it and other sites do not send it along, unless you say otherwise: see {!Conn.set_cookie}. For what the app wants
+    to know of a visitor there is {!Session}. *)
 val set_cookie :
   ?path:string ->
   ?domain:string ->
@@ -184,361 +186,147 @@ val set_cookie :
   ?same_site:Cookie.same_site ->
   string ->
   string ->
-  Conn.t ->
-  Conn.t
+  t
 
-(** Expire a response cookie. *)
-val delete_cookie : ?path:string -> ?domain:string -> string -> Conn.t -> Conn.t
+val delete_cookie : ?path:string -> ?domain:string -> string -> t
 
-(** Answer with a ready-made {!Http.response}. *)
-val respond : Http.response -> Conn.t -> Conn.t
+(** {1 Paws of paws} *)
 
-(** Send an HTML response body — the handler's answer. *)
-val html : ?status:int -> ?headers:(string * string) list -> string -> Conn.t -> Conn.t
+(** One after the other, until one has answered. *)
+val seq : t list -> t
 
-(** Send a JSON response body — the handler's answer (you supply the already-encoded string). *)
-val json : ?status:int -> ?headers:(string * string) list -> string -> Conn.t -> Conn.t
+(** Passes everything on. *)
+val pass : t
 
-(** Send a plain-text response body — the handler's answer. *)
-val text : ?status:int -> ?headers:(string * string) list -> string -> Conn.t -> Conn.t
+(** Only for these paths and all below them. ["/admin"] is [/admin] and [/admin/users], and not [/administrator]. No way to write a path
+    gets past it.
 
-(** Send a body of any other type — the handler's answer:
-    [Paw.send ~content_type:"application/rss+xml; charset=utf-8" xml], an image, a calendar file. *)
-val send : ?status:int -> ?headers:(string * string) list -> content_type:string -> string -> Conn.t -> Conn.t
+    {[ Paw.use (Paw.under [ "/admin"; "/account" ] (Paw.Session.make ())) ]} *)
+val under : string list -> t -> t
 
-(** Answer with a redirect to a URL: by default 303 after a POST (or any unsafe method), 302 after a GET. *)
-val redirect : ?status:int -> string -> Conn.t -> Conn.t
+(** For all but these. *)
+val except : string list -> t -> t
 
-(** Stream a file from disk as the response. [download:name] serves it as a saved attachment. *)
-val send_file : ?content_type:string -> ?download:string -> path:string -> Conn.t -> Conn.t
+(** From a function that may have an answer. It is asked before anybody knows whether the request may have it, so it changes nothing. *)
+val fallthrough : (Http.request -> Http.response option) -> t
 
-(** Serve bytes as a download: answer with in-memory bytes as a downloadable attachment — a generated
-    CSV / PDF / export, or a stored file read back. The filename is sanitized (no header injection). *)
-val download : ?content_type:string -> filename:string -> string -> Conn.t -> Conn.t
+(** A route that is a paw by itself, for whoever offers one to several endpoints. *)
+module Route : sig
+  val on : Http.meth -> string -> t -> t
+  val get : string -> t -> t
+  val post : string -> t -> t
+  val put : string -> t -> t
+  val delete : string -> t -> t
+  val patch : string -> t -> t
+end
 
-(** Answer with a Server-Sent Events stream. [push data] sends a [data] event (optionally [~event]
-    named, [~id]'d, with a [~retry] hint); the producer loops, pushing as events occur, and is cancelled when
-    the browser goes away. When nothing happens a comment keeps the connection open. For full control drop to
-    {!Sse.stream}.
+(** {2 In a test}
 
-    {[ let live c = c |> Paw.sse (fun ~push -> Stream.iter (fun e -> push ~event:"msg" e) feed) ]} *)
-val sse : (push:(?event:string -> ?id:string -> ?retry:int -> string -> unit) -> unit) -> Conn.t -> Conn.t
-
-(** {1 The endpoint — flat-pipe app assembly}
-
-    Start with {!endpoint} and pipe middleware and routes onto it, one per line; hand the result(s) to
-    {!serve}. These are {!Endpoint} verbs lifted to [Paw.] — the endpoint is the last argument, so they
-    chain with [|>]; the only nesting is the handler, the one [fun c -> …] that genuinely is nested.
+    No server is needed to see what an app answers:
 
     {[
-      let app =
-        Paw.endpoint ~name:"api" ~hosts:[ "api.example.com" ]
-        |> Paw.use (Paw.Logger.make ())
-        |> Paw.use_matched (Paw.Rate_limit.make ())          (* only on a matched route, not 404s *)
-        |> Paw.get "/health" (fun c -> c |> Paw.json {|{"ok":true}|})
-        |> Paw.post "/users" create
-
-      let () = Paw.serve [ app ]
+      let answer = Paw.run (Paw.Endpoint.handler web) (Paw.Http.make_request ~meth:GET ~path:"/users/7" ())
+      let () = assert (answer.body = "This is user 7")
     ]} *)
 
-(** An empty endpoint to pipe onto. [~name] labels it (host routing + logs); [~hosts] is the Host
-    patterns it answers ([["*"]] catch-all by default). *)
-val endpoint : ?name:string -> ?hosts:string list -> unit -> Endpoint.t
+val run : t -> Http.request -> Http.response
+val run_conn : t -> Http.request -> Conn.t
 
-(** Add always-run middleware (runs on every request, including 404s). *)
-val use : t -> Endpoint.t -> Endpoint.t
+(** {1 The parts} *)
 
-(** Add matched-only middleware (the place for auth and rate limiting): it runs once a route matches, before the
-    route's handler and in place of it when it answers, so misses still 404. See {!Endpoint.use_matched}. *)
-val use_matched : t -> Endpoint.t -> Endpoint.t
+(** {2 Requests and answers} *)
 
-(** Add an always-run paw at the {e front} of the pipeline. *)
-val prepend : t -> Endpoint.t -> Endpoint.t
-
-(** Add several always-run paws at once. *)
-val pipe : t list -> Endpoint.t -> Endpoint.t
-
-(** Add several matched-only paws at once. *)
-val pipe_matched : t list -> Endpoint.t -> Endpoint.t
-
-(** Route a GET matching [pattern] to a handler ([:name] captures a segment, a trailing [*rest] the
-    tail — read them back with {!segment}). [?doc] says what it is for ({!describe}). *)
-val get : ?doc:string -> string -> t -> Endpoint.t -> Endpoint.t
-
-(** Route a POST. *)
-val post : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
-
-(** Route a PUT. *)
-val put : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
-
-(** Route a DELETE. *)
-val delete : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
-
-(** Route a PATCH. *)
-val patch : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
-
-(** [describe "/v1" (fun routes c -> …)] — a GET route answering with the endpoint's own declared
-    routes ({!Endpoint.route_info}: method, pattern, [?doc]): a self-documenting API built from the
-    table it serves, so the description never drifts from the routes. *)
-val describe : ?doc:string -> string -> (Endpoint.route_info list -> t) -> Endpoint.t -> Endpoint.t
-
-(** So many bytes a body has at most, for all routes of the endpoint that say nothing about it themselves: 8 MB otherwise. *)
-val max_body : int -> Endpoint.t -> Endpoint.t
-
-(** Register GET+POST for [pattern] to one handler (a form: render on GET, accept on POST). *)
-val form : ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
-
-(** Mount a sub-app (an SSR renderer) under [?at] (default ["/"]). [None] says that a target is none of its
-    pages, and [Some page] that it is one: [page ()] renders it, after whoever guards the endpoint has let the
-    request in, and gives its HTTP status with it (so an unmatched SSR route can return a real 404, not a
-    soft-404).
-    {[
-      Paw.app (function "/" -> Some (fun () -> `Html (200, "<h1>home</h1>")) | _ -> None)
-    ]}
-    [target] is the request path plus [?query] (still encoded) when there is one — what an isomorphic
-    renderer needs to read search params during SSR; a renderer keyed by path alone splits at ['?']. *)
-val app : ?at:string -> (string -> Endpoint.page option) -> Endpoint.t -> Endpoint.t
-
-(** {1 HTTP vocabulary}
-
-    Pure types and codecs — no I/O — so they are equally usable off the server. *)
-
-(** Requests, responses, methods, and status codes. *)
-module Http = Http
-
-(** A case-insensitive header collection. *)
-module Headers = Headers
-
-(** [Cookie] / [Set-Cookie] parsing and serialization. *)
-module Cookie = Cookie
-
-(** Filename → content-type lookup. *)
-module Mime = Mime
-
-(** [multipart/form-data] parsing (file uploads). *)
-module Multipart = Multipart
-
-(** CSV (RFC 4180): read an uploaded spreadsheet by header name with line numbers, write an export. *)
-module Csv = Csv
-
-(** RFC 1123 / asctime HTTP date formatting and parsing. *)
-module Http_date = Http_date
-
-(** Caching, conditional-request, and range semantics (ETag, [If-*], 304/206/416). *)
-module Http_semantics = Http_semantics
-
-(** {1 The Eio runtime} *)
-
-(** The HTTP/1.1 + WebSocket acceptor. {!Server.run} serves a {!Host_router} over Eio with
-    keep-alive, response streaming, per-request deadlines, and optional in-process TLS. *)
-module Server = Server
-
-(** The body of a request while it comes in. *)
+module Conn = Conn
+module Assigns = Assigns
 module Body = Body
-
-(** What goes wrong with a request, and the answers to it. *)
+module Multipart = Multipart
+module Sse = Sse
+module Websocket = Websocket
+module Ws_channel = Ws_channel
 module Request_error = Request_error
 
-(** The ports of a server, and what it says about them. *)
-module Places = Places
+(** {2 Who a visitor is, and what they may do} *)
 
-(** At which address a server listens: every one of the machine in production, only this machine's own
-    one in development, or what [PAW_HOST] says. *)
-module Listener = Listener
-
-(** {1 Routing & virtual hosts} *)
-
-(** A named app: a route table plus a two-phase paw pipeline (an always-run phase and a
-    matched-only phase, so middleware like auth fires only on real routes, not on 404s). *)
-module Endpoint = Endpoint
-
-(** A validated Host-header → endpoint table; reports all routing conflicts up front. *)
-module Host_router = Host_router
-
-(** A single Host pattern: exact hostname, [*.]wildcard suffix, or catch-all. *)
-module Host_pattern = Host_pattern
-
-(** The app's absolute URLs per endpoint ([Meteor.absoluteUrl]): [Url.absolute ~endpoint:"admin" "/x"] —
-    the real dev port in development, the public host in production. *)
-module Url = Url
-
-(** [/sitemap.xml] for search engines: [Sitemap.serve (fun () -> [ Sitemap.page "/"; … ])] — absolute,
-    escaped, dated, live per request. *)
-module Sitemap = Sitemap
-
-(** {1 Middleware battery}
-
-    Prebuilt paws — the lego blocks. Each module's [make] returns a plain {!t}, so they drop into any
-    {!seq} or {!Endpoint}. They are allocation-lean by construction (header paws build their
-    before-send hook once at [make]; guards decline in O(1)), so mounting a stack costs almost nothing
-    per request.
-
-    On a miss the server is already HTTP-correct without any paw: a path that exists for other methods
-    returns [405] with an [Allow] header (not a blanket 404), and an [OPTIONS] probe with no explicit
-    handler is auto-answered [204] + [Allow] (an explicit [OPTIONS] route or {!Cors} still wins). *)
-
-(** {2 Sessions & security} *)
-
-(** Signed-cookie (or server-side) sessions, HttpOnly + SameSite by default. *)
 module Session = Session
-
-(** The app's one signing secret ([PAW_SECRET]; required in production) and per-purpose keys
-    derived from it — the default secret of {!Session} and {!Csrf}. *)
 module Secret = Secret
-
-(** What is random, signed or sealed, for links in mails, API keys, and comparing secrets. *)
 module Token = Token
-
-(** Nobody else's page changes anything here with a visitor's cookies: [Paw.Same_origin.make ()], and no tokens in forms. *)
 module Same_origin = Same_origin
-
-(** Protect every POST against CSRF: [Paw.Csrf.make ()] refuses an unsafe request without the
-    session's signed, BREACH-masked token. *)
 module Csrf = Csrf
-
-(** Cross-Origin Resource Sharing, including preflight. *)
+module Basic_auth = Basic_auth
+module Bearer_auth = Bearer_auth
+module Webhook = Webhook
+module Ip_filter = Ip_filter
+module Rate_limit = Rate_limit
+module Body_limit = Body_limit
 module Cors = Cors
-
-(** Conservative security headers (CSP, HSTS, [X-Content-Type-Options], …). *)
 module Security_headers = Security_headers
-
-(** Redirect plain HTTP to HTTPS (whoever came over HTTPS, also to a proxy in front, passes: {!Conn.over_https}). *)
 module Force_https = Force_https
 
-(** {2 Authentication} *)
+(** {2 Files, and what is said of answers} *)
 
-(** HTTP Basic authentication. *)
-module Basic_auth = Basic_auth
-
-(** HTTP Bearer-token authentication — [401] + [WWW-Authenticate: Bearer] when the token is missing
-    or rejected by your [verify]. *)
-module Bearer_auth = Bearer_auth
-
-(** Verify the HMAC signature on an inbound webhook (GitHub/Slack/generic) before trusting its body —
-    a constant-time {!Webhook.verify} for custom schemes, and a drop-in {!Webhook.guard} paw. *)
-module Webhook = Webhook
-
-(** {2 Traffic shaping & limits} *)
-
-(** Token-bucket rate limiting, keyed by any function of the connection. *)
-module Rate_limit = Rate_limit
-
-(** Reject a request whose body exceeds a byte cap with [413 Payload Too Large]. *)
-module Body_limit = Body_limit
-
-(** {2 Observability} *)
-
-(** The structured per-request access event — the shared vocabulary the logger, the metrics callback,
-    and the dev wire all speak. Captured once by the server (see [Server.run ~on_access]) with the
-    final status + post-gzip byte count + microsecond duration. *)
-module Access = Access
-
-(** Log every request: one line per response — env-aware, multi-format (pretty / JSON / logfmt /
-    Apache). Coloured on a TTY in pretty mode. *)
-module Logger = Logger
-
-(** A correlation id per request (from [X-Request-Id] or freshly minted), stored in {!Assigns}. *)
-module Request_id = Request_id
-
-(** Per-request timing handed to a reporter callback. *)
-module Metrics = Metrics
-
-(** Stamp the request's processing time onto the response as a [Server-Timing] header (and optionally
-    [X-Response-Time]) — the client-visible companion to {!Logger} / {!Metrics}. *)
-module Response_time = Response_time
-
-(** {2 Request hygiene} — normalize the request before it reaches a route *)
-
-(** Let an HTML form spoof PUT/PATCH/DELETE via a [_method] field or override header. *)
-module Method_override = Method_override
-
-(** Send whoever writes a path with too many slashes on to the one that is meant ([/foo/ → /foo]), with a [308]
-    (method/body-preserving) redirect, so that each page has one address for caches and search engines. *)
-module Normalize_path = Normalize_path
-
-(** Behind a reverse proxy / load balancer, recover the real client IP and scheme from
-    [X-Forwarded-For] / [X-Forwarded-Proto] — but only when the connecting peer is trusted, so they
-    cannot be forged. Sets {!Conn.remote_ip} / {!Conn.scheme} for every downstream paw. *)
-module Trusted_proxy = Trusted_proxy
-
-(** Content negotiation: [406 Not Acceptable] unless the request's [Accept] header accepts one of the
-    media types the endpoint serves (Plug's [:accepts]). *)
-module Accepts = Accepts
-
-(** Allow or deny a request by client IP — addresses and ranges of IPv4 and IPv6. Pairs with {!Trusted_proxy} to
-    filter the real client behind a proxy; for admin/internal endpoints and sender-pinned webhooks. *)
-module Ip_filter = Ip_filter
-
-(** What a client's address says, for rules and limits of your own: whether it is in a range, and whom it counts as. *)
-module Ip = Ip
-
-(** {2 Response shaping & assets} *)
-
-(** Static file serving from disk or an embedded map — path-traversal-safe, with ETag/304/range. *)
 module Static = Static
-
-(** Set a [Cache-Control] directive on answered responses (unless the handler set its own). *)
 module Cache_control = Cache_control
-
-(** Add fixed response headers — each only if absent, so a handler's own value wins. *)
 module Set_header = Set_header
-
-(** Give error responses a body when the handler left it empty (a bare [set_status 4xx/5xx]) — default
-    ["<code> <reason>"] text, or branded HTML/JSON pages. *)
 module Status_pages = Status_pages
+module Accepts = Accepts
+module Sitemap = Sitemap
 
-(** {2 Operations} *)
+(** {2 To see what goes on} *)
 
-(** A liveness / readiness probe endpoint (GET/HEAD [/healthz] by default). *)
+module Logger = Logger
+module Access = Access
+module Metrics = Metrics
+module Request_id = Request_id
+module Response_time = Response_time
 module Health = Health
 
-(** {1 Server-Sent Events} *)
+(** {2 Before the routes} *)
 
-(** A long-lived [text/event-stream] response that pushes events to the browser's [EventSource] — live
-    updates without websockets. Formats the wire protocol and sets the headers over {!Conn.send_chunked}. *)
-module Sse = Sse
+module Trusted_proxy = Trusted_proxy
+module Method_override = Method_override
+module Normalize_path = Normalize_path
 
-(** {1 WebSockets} (RFC 6455) *)
+(** {2 The server} *)
 
-(** The upgrade paw: answer a path by handing the caller a {!Ws_channel.t}. *)
-module Websocket = Websocket
+module Endpoint = Endpoint
+module Server = Server
+module Host_router = Host_router
+module Host_pattern = Host_pattern
+module Places = Places
+module Listener = Listener
+module Url = Url
+module Setting = Setting
 
-(** The bidirectional channel a websocket handler reads and writes. *)
-module Ws_channel = Ws_channel
+(** {2 Certificates} *)
 
-(** {1 TLS & automatic HTTPS} *)
-
-(** In-process TLS termination from a cert chain + key, with SNI selection for multi-tenant hosts. *)
 module Tls_termination = Tls_termination
-
-(** Where the certificate of a server comes from, for {!Server.run}. *)
+module Acme = Acme
+module Cert_store = Cert_store
 module Https = Https
 
-(** Where automatic HTTPS keeps its account and its certificates: files, or a place of your own. *)
-module Cert_store = Cert_store
+(** {2 Other servers} *)
 
-(** Automatic HTTPS: certificates of Let's Encrypt for the hosts of the endpoints, ordered and renewed while the server runs, for
-    wildcards and for the domains of customers too. *)
-module Acme = Acme
-
-(** Call another server over HTTP: an external API, a webhook, another service, the provider of a sign-in. One that does not
-    answer runs into a timeout. *)
 module Client = Client
-
-(** A connection to another server, for a protocol of your own. *)
 module Dial = Dial
 
-(** {1 The environment} *)
+(** {2 Text and numbers} *)
 
-(** Development or production, and what else the variables say that begin with [PAW_]. *)
-module Setting = Setting
+module Http = Http
+module Headers = Headers
+module Cookie = Cookie
+module Csv = Csv
+module Http_date = Http_date
+module Http_semantics = Http_semantics
+module Ip = Ip
+module Mime = Mime
 
 (** {1 What it is made of}
 
-    For benchmarks, for tests, and for whoever builds a server of another kind out of these parts. An app needs none of them, and they
-    may change with any version. *)
+    For benchmarks, for tests, and for whoever builds a server of another kind out of these. An app needs none of them, and they may change
+    with any version. *)
 module Parts : sig
   module Http_parse = Http_parse
+  module Hpack = Hpack
   module Request_head = Request_head
   module Patience = Patience
   module Responder = Responder

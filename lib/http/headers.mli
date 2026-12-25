@@ -1,38 +1,31 @@
-(** Case-insensitive operations over HTTP headers, kept as a plain [(name, value)]
-    assoc list (small counts → a list is cache-friendly and beats a hashtable).
-    Name comparison is case-insensitive without allocating per lookup.
+(** The headers of a request or an answer. Their names mean the same in large and in small letters, and some may be there more than once.
 
     {[
-      let h : Headers.t = [ ("Content-Type", "text/html") ] in
-      let ct = Headers.get h "content-type" in          (* Some "text/html" *)
-      let h = Headers.put h "Cache-Control" "no-store" in
-      let h = Headers.add h "Set-Cookie" "sid=abc" in    (* repeatable field *)
-      let cookies = Headers.get_all h "set-cookie"
+      let headers = Headers.put [ ("Content-Type", "text/html") ] "Cache-Control" "no-store"
+      let () = assert (Headers.get headers "content-type" = Some "text/html")
     ]} *)
 
-(** An HTTP header list — [(name, value)] pairs in wire order. Names are compared
-    case-insensitively; the list representation is cache-friendly for typical small header counts. *)
+(** Each with its name, in the order in which they are sent. *)
 type t = (string * string) list
 
-(** Allocation-free case-insensitive string equality (exposed: header names use it). *)
+(** Whether two names are the same. *)
 val ci_equal : string -> string -> bool
 
-(** The first value bound to a name (case-insensitive), if any. *)
+(** The first one of this name. *)
 val get : t -> string -> string option
 
-(** Every value bound to a name, in order — for repeatable fields like [Set-Cookie]. *)
+(** All of this name, in their order. *)
 val get_all : t -> string -> string list
 
-(** Whether a name is present. *)
 val mem : t -> string -> bool
 
-(** Remove every binding for a name. *)
+(** Without all of this name. *)
 val delete : t -> string -> t
 
-(** Set a name to a single value, replacing any existing binding(s). *)
+(** In place of all of this name. *)
 val put : t -> string -> string -> t
 
-(** Append a binding, keeping existing ones (for repeatable fields). *)
+(** Beside those of this name, such as another [Set-Cookie]. *)
 val add : t -> string -> string -> t
 
 (** Whether a header that is a list, such as [Connection] or [Upgrade], has this token in one of its lines. The token is in small

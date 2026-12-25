@@ -35,7 +35,7 @@ type t = {
 
 let make ~name ?(hosts = [ "*" ]) () : t = { name; hosts; items = []; matched = []; max_body = None }
 
-(* ---- always-phase (runs on every request) ---- *)
+(* always-phase (runs on every request) *)
 
 let use (p : Pipeline.t) (t : t) : t = { t with items = t.items @ [ Mw p ] }
 let pipe (paws : Pipeline.t list) (t : t) : t = List.fold_left (Fun.flip use) t paws
@@ -93,12 +93,12 @@ let app ?(at = "/") (render : string -> page option) (t : t) : t =
       else c)
     t
 
-(* ---- matched-phase (runs between a route that matches and its handler) ---- *)
+(* matched-phase (runs between a route that matches and its handler) *)
 
 let use_matched (p : Pipeline.t) (t : t) : t = { t with matched = t.matched @ [ p ] }
 let pipe_matched (paws : Pipeline.t list) (t : t) : t = List.fold_left (Fun.flip use_matched) t paws
 
-(* ---- composition (compiled ONCE at serve, not per request) ---- *)
+(* composition (compiled ONCE at serve, not per request) *)
 
 (* Fold the items into a paw list, collapsing each MAXIMAL RUN of described routes into one compiled
    {!Route_table} dispatch paw and leaving middleware paws in place. Ordering is preserved exactly —

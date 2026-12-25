@@ -3,7 +3,7 @@
    conditional requests (ETag / If-None-Match, Last-Modified / If-Modified-Since),
    and Range parsing (RFC 7233). The server layer wires these to actual IO. *)
 
-(* ---- small header helpers ---- *)
+(* small header helpers *)
 
 (* case-insensitive header lookup (allocation-free; see {!Headers}) *)
 let header (headers : (string * string) list) (name : string) : string option =
@@ -15,7 +15,7 @@ let lower = String.lowercase_ascii
 let split_commas (s : string) : string list =
   String.split_on_char ',' s |> List.map trim |> List.filter (fun x -> x <> "")
 
-(* ---- content-encoding negotiation ---- *)
+(* content-encoding negotiation *)
 
 type encoding = Identity | Gzip | Deflate | Brotli
 
@@ -52,7 +52,7 @@ let negotiate_encoding ?(accept = None) ?(available = [ Gzip; Deflate ]) () : en
     let better (best, most) encoding = let q = weight encoding in if q > most then (encoding, q) else (best, most) in
     fst (List.fold_left better (Identity, 0.) available)
 
-(* ---- ETag / conditional requests ---- *)
+(* ETag / conditional requests *)
 
 (* A strong ETag is fine for our static content (we hash the bytes). Quote it. *)
 let make_etag (content_hash_hex : string) : string = Printf.sprintf "\"%s\"" content_hash_hex
@@ -82,7 +82,7 @@ let if_modified_since_satisfied ~mtime (headers : (string * string) list) : bool
   | Some v -> (
     match Http_date.parse v with Some t -> Float.floor mtime <= t | None -> false)
 
-(* ---- Range (RFC 7233), single range only ---- *)
+(* Range (RFC 7233), single range only *)
 
 type range = { first : int; last : int } (* inclusive, resolved against length *)
 
@@ -128,7 +128,7 @@ let parse_range ~len (headers : (string * string) list) : [ `None | `Range of ra
             | _ -> `None))
         | _ -> `None)
 
-(* ---- both together, for something that has a length ---- *)
+(* both together, for something that has a length *)
 
 let is_weak etag = String.starts_with ~prefix:"W/" etag
 let weak etag = if is_weak etag then etag else "W/" ^ etag

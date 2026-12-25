@@ -3,7 +3,7 @@
     [~x_header] it also adds a plain [X-Response-Time: 12.3ms]. Mount it FIRST so the measurement spans
     the whole pipeline; it stamps the responses the pipeline answers.
 
-    {[ endpoint |> Endpoint.prepend (Response_time.make ()) |> … ]} *)
+    {[ Paw.endpoint () |> Paw.prepend (Response_time.make ()) |> Paw.get "/" home ]} *)
 
 (** Build the paw. [metric] names the [Server-Timing] entry (default ["app"], emitted as
     [app;dur=<ms>]); [x_header] (default [false]) additionally emits [X-Response-Time] unless the

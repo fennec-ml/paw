@@ -26,12 +26,12 @@ type t = {
   changed : Eio.Condition.t;
 }
 
-(* ──── in words ──── *)
+(* in words *)
 
 let day at = match Ptime.of_float_s at with Some time -> (let y, m, d = Ptime.to_date time in Printf.sprintf "%d-%02d-%02d" y m d) | None -> "an unknown day"
 let span seconds = if seconds < 120. then Printf.sprintf "%.0f s" seconds else if seconds < 7200. then Printf.sprintf "%.0f min" (seconds /. 60.) else Printf.sprintf "%.0f h" (seconds /. 3600.)
 
-(* ──── what is kept for a name ──── *)
+(* what is kept for a name *)
 
 (* where a name is proven through the DNS: at the same place as all the names right below it *)
 let below name = if String.starts_with ~prefix:"*." name then String.sub name 2 (String.length name - 2) else name
@@ -157,7 +157,7 @@ let keep ~sw t =
   List.iter begin_ t.declared;
   Eio.Fiber.fork_daemon ~sw (fun () -> while true do look_after (Eio.Stream.take t.wishes) done; `Stop_daemon)
 
-(* ──── for each connection ──── *)
+(* for each connection *)
 
 let known t name =
   let any_below = match String.index_opt name '.' with Some dot -> "*" ^ String.sub name dot (String.length name - dot) | None -> name in

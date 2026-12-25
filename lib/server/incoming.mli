@@ -1,5 +1,9 @@
 (** The body of a request of HTTP/1, read from behind its head: whole, or as it comes. What cannot be, or does not come, raises
-    {!Body.Refused}. *)
+    {!Body.Refused}.
+
+    {[
+      let body ~patience r headers = Incoming.(whole (make ~patience ~at_most:1_000_000 ~go_ahead:None r (framing ~version:"HTTP/1.1" headers)))
+    ]} *)
 
 (** How its end is told. *)
 type framing = Nothing | Length of int | Chunks

@@ -40,7 +40,7 @@ let certificate t name request =
   let names = X509.General_name.(singleton DNS [ name ]) in
   X509.Certificate.encode_pem (sign t.key (ok (X509.Signing_request.decode_der request)) X509.Extension.(singleton Subject_alt_name (false, names)))
 
-(* ──── what it is told ──── *)
+(* what it is told *)
 
 (* the text of this name in some JSON: none here has a quote in it *)
 let find name json =
@@ -64,7 +64,7 @@ let account_of header =
   let as_one = Printf.sprintf {|{"e":"%s","kty":"RSA","n":"%s"}|} (text "e" header) (text "n" header) in
   { key = `RSA (ok (Mirage_crypto_pk.Rsa.pub ~e:(number "e") ~n:(number "n"))); thumbprint = sha256 as_one }
 
-(* ──── what it answers ──── *)
+(* what it answers *)
 
 let answer t ?status ?(headers = []) c body =
   let nonce = Printf.sprintf "nonce-%d-%d" (Hashtbl.length t.nonces) (Random.bits ()) in

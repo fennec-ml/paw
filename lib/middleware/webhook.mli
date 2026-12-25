@@ -1,32 +1,21 @@
-(** HMAC webhook signatures, both directions: {!verify} an inbound provider's signature (GitHub,
-    Slack, …) before trusting the payload, and {!sign} your own outbound deliveries so consumers can
-    do the same to you.
+(** Whether what another service sends here is from that service: it has a secret in common with the app, and signs the body with it
+    (HMAC), as GitHub, Shopify and Slack do.
 
-    {[
-      (* the common inbound case — GitHub-style sha256= header over the body: *)
-      hooks |> Endpoint.use (Webhook.guard ~secret:gh_secret ()) |> Endpoint.post "/gh" handle
+    {[ Paw.endpoint () |> Paw.post "/hooks/github" (Paw.seq [ Webhook.guard ~secret (); create ]) ]} *)
 
-      (* a custom scheme (e.g. Stripe's t=…,v1=…) — split the header yourself, then: *)
-      if Webhook.verify ~secret ~body:(Paw.Conn.req c).body v1 then … else …
-
-      (* the outbound side — the header value for a delivery you emit: *)
-      ("X-My-Signature", Webhook.sign ~secret body)
-    ]} *)
-
-(** The HMAC hash function. [SHA256] is the modern default; [SHA1] is for legacy signatures. *)
 type algo = SHA1 | SHA256
 
-(** [verify ?algo ~secret ~body signature] — does [signature] match HMAC([secret], [body])? Compares in
-    constant time, tolerates a [sha256=]/[sha1=] provider prefix and upper/lower-case hex, and never
-    raises on a malformed signature. Use this to wire a provider's exact scheme. *)
+(** Answers with a 401 unless the signature in [header] is that of the body. Without it that is [x-hub-signature-256], as GitHub has it. *)
+val guard : ?header:string -> ?algo:algo -> secret:string -> unit -> Pipeline.t
+
+(** For a service that sends it in another way. The signature is in hexadecimal digits, with or without [sha256=] before them. How long this
+    takes says nothing about the right one. *)
 val verify : ?algo:algo -> secret:string -> body:string -> string -> bool
 
-(** [sign ?algo ~secret body] — the PRODUCER's counterpart to {!verify}: the exact signature-header
-    value a signed outbound webhook carries, prefixed GitHub-style ([sha256=<hex>]). An emitting
-    service signs with this; its consumers check with {!verify} — one pair, no drift. *)
-val sign : ?algo:algo -> secret:string -> string -> string
+(** For a webhook of your own: the value of the header that goes with this body, ["sha256=…"].
 
-(** A paw that 401s ([Invalid signature]) unless the [header] signature verifies over the raw request
-    body. [header] defaults to GitHub's [x-hub-signature-256], [algo] to [SHA256]. Mount it ahead of the
-    webhook route. *)
-val guard : ?header:string -> ?algo:algo -> secret:string -> unit -> Pipeline.t
+    {[
+      let headers = [ ("X-Signature", Webhook.sign ~secret body) ] in
+      Client.request ~net ~public:true ~meth:"POST" ~headers ~body "https://customer.example.com/orders"
+    ]} *)
+val sign : ?algo:algo -> secret:string -> string -> string

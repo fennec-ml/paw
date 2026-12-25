@@ -1,28 +1,10 @@
-/* Zero-allocation HTTP/1.1 request-HEAD parser for paw — the one hand-crafted C hot path.
+/* Finds the parts of the head of a request of HTTP/1 where it lies, see http_parse.mli for what comes out.
  *
- * Scans the request line + headers IN PLACE over an Eio buffer (a Bigarray) and writes byte OFFSETS
- * into a caller-preallocated OCaml int array. It allocates nothing (OCaml or C), holds no global
- * state, and is fully reentrant — every domain/connection calls it on its own buffer + output array,
- * so it is safe under parallelism with zero synchronization.
+ * It allocates nothing, neither here nor in OCaml, and has no state, so any number of domains may be in it. Nothing is read beyond the
+ * length that it was given, and nothing written beyond the headers that there is room for.
  *
- * Crash-safety is the first principle: every single byte read is bounds-checked against the readable
- * window [off, off+len); the parser never reads one byte past what the caller proved is buffered, and
- * the header count is capped by the output-array capacity. Malformed input returns an error code, it
- * never faults. Inspired by picohttpparser/H2O, but scalar + fully bounds-checked (no SIMD over-read).
- *
- * Output layout (OCaml int array `out`, capacity = 7 + 4*max_headers):
- *   out[0]=method_off  out[1]=method_len
- *   out[2]=target_off  out[3]=target_len      (raw request target: path[?query], not yet split)
- *   out[4]=version_off out[5]=version_len
- *   out[6]=n_headers
- *   header i (0-based): out[7+4i+0]=name_off  +1=name_len  +2=value_off  +3=value_len  (value OWS-trimmed)
- * All offsets are ABSOLUTE into the Bigarray base.
- *
- * Return: >= 0  number of bytes the head occupies (advance the reader by exactly this);
- *         -1    incomplete — the head is not fully buffered yet (read more, then call again);
- *         -2    malformed — answer 400 and close;  (what is in it has to be as RFC 9112 wants it, to the letter: a proxy before this
- *               server that reads something in another way would see other requests than we do)
- *         -3    too many headers for the output array — answer 431/413 and close.
+ * What is in a head has to be as RFC 9112 wants it, to the letter: a proxy before this server that reads something in another way would see
+ * other requests than we do.
  */
 
 #include <stdint.h>

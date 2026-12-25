@@ -1,7 +1,7 @@
 (** An answer that is not in memory: a file, or what is made while it is sent. How it goes out depends on the protocol.
 
     {[
-      match Answer_stream.send out ~fs ~req ~resp ~sent:(ref 0) (File ("/tmp/hares.csv", "text/csv")) with
+      match Answer_stream.send (out : Answer_stream.out) ~fs ~req ~resp ~sent:(ref 0) (File ("/tmp/hares.csv", "text/csv")) with
       | _, Whole -> next ()
       | _, Cut _ -> close ()
       | _, (Nothing _ | Refused _) -> not_found ()

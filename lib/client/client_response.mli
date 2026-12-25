@@ -1,8 +1,8 @@
 (** What another server answers to {!Client}. What is no answer is a [Failure] that names the server ({!Dial.fail}).
 
     {[
-      let head = Client_response.head server input ~is_reused:false in
-      let body = Client_response.body server input ~at_most:1_000_000 (Client_response.framing server ~meth:"GET" head) in
+      let head = Client_response.head server r ~is_reused:false in
+      let body = Client_response.body server r ~at_most:1_000_000 (Client_response.framing server ~meth:"GET" head) in
       Body.to_string body.source
     ]} *)
 

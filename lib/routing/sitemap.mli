@@ -4,8 +4,8 @@
     development, the public host in production), escaped, and capped at the protocol's 50 000.
 
     {[
-      |> Paw.get "/sitemap.xml" (Paw.Sitemap.serve (fun () ->
-           Sitemap.page "/" :: List.map (fun j -> Sitemap.page ~modified:j.updated_at ("/job/" ^ j.slug)) (live ())))
+      let pages () = Sitemap.page "/" :: List.map (fun id -> Sitemap.page ~changefreq:"daily" ("/jobs/" ^ string_of_int id)) ids
+      let app = Paw.endpoint () |> Paw.get "/sitemap.xml" (Sitemap.serve pages)
     ]}
 
     Point robots.txt at it: [Sitemap: https://example.com/sitemap.xml]. *)

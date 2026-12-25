@@ -5,7 +5,7 @@
 
     {[
       let places = Eio.Semaphore.make 10_000 in
-      Acceptor.run ~domain_mgr ~domains:4 ~clock ~places ~stop ~on_error ~on_trouble [ (socket, fun flow address -> answer flow address) ]
+      Acceptor.run ~domain_mgr ~domains:4 ~clock ~places ~stop ~on_error ~on_trouble [ (door, fun flow address -> Connection.serve dispatch (flow :> Peer.socket) address) ]
     ]} *)
 
 (** Returns when it was told to stop and all connections have ended. Every domain takes from every socket, each with what it does with

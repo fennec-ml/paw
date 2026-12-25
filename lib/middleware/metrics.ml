@@ -7,7 +7,7 @@ let make report : Pipeline.t =
       report ~meth ~path ~status:r.Http.status ~duration_ms:(float_of_int (Conn.elapsed_us c) /. 1000.0);
       r)
 
-(* ---- for Prometheus ---- *)
+(* for Prometheus *)
 
 (* A client can ask for any path with any method, and each of them would be a row for ever. So a row has the route, and a method that is one. *)
 type row = { meth : string; route : string; status : int }

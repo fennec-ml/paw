@@ -3,7 +3,7 @@
 
     {[
       let on_error = function
-        | Request_error.No_route req -> Http.html ~status:404 (not_here req.path)
+        | Request_error.No_route req -> Http.html ~status:404 ("<p>Nothing is at " ^ req.path)
         | other -> Request_error.as_text other
     ]} *)
 

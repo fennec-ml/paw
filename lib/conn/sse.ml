@@ -1,26 +1,6 @@
-(* Server-Sent Events — a long-lived [text/event-stream] response that pushes events to the browser's
-   [EventSource], for live updates without the ceremony of websockets (notifications, progress, a
-   tailing log, a price ticker). A thin, correct layer over {!Conn.send_chunked}: it formats the wire
-   protocol (one [data:] line per line of payload, optional [event]/[id]/[retry], [:] comment
-   heartbeats) and sets [content-type: text/event-stream] + [cache-control: no-cache].
+(* Events as text/event-stream has them. When nothing happens for a while, a comment goes out: only by sending something does the server
+   learn that a browser has gone, and whoever stands in between closes a connection on which nothing is said, nginx after a minute. *)
 
-   {[
-     let events c =
-       Sse.stream c (fun ~push ->
-         while true do
-           push (Sse.data ~event:"tick" (string_of_float (now ())));
-           sleep 1.0
-         done)
-   ]}
-
-   The producer runs in the server's streaming context and keeps the connection open until it returns
-   (so it typically loops, blocking on whatever source it tails). [push] is the only allocation per
-   event — the wire string.
-
-   When nothing happens for a while, a comment goes out. Only by sending something does the server learn that a
-   browser has gone, and whoever stands in between closes a connection on which nothing is said: nginx after a minute. *)
-
-(* a data event (optionally named / id'd / carrying a reconnect hint) or a comment-only keepalive *)
 type event = Data of { data : string; event : string option; id : string option; retry : int option } | Comment of string
 
 let data ?event ?id ?retry data = Data { data; event; id; retry }
@@ -46,7 +26,7 @@ let put_lines b field text =
 (* a name or an id has one line; an id with a NUL is one that browsers pass over *)
 let one_line text = String.map (fun c -> if is_break c || c = '\000' then ' ' else c) text
 
-(* the SSE wire form: the blank line at the end dispatches the event *)
+(* the empty line at the end is what sends an event off *)
 let to_wire = function
   | Comment text ->
     let b = Buffer.create (String.length text + 8) in
@@ -62,7 +42,6 @@ let to_wire = function
     Buffer.add_char b '\n';
     Buffer.contents b
 
-(* answer with an event stream; [f ~push] pushes events as they occur until it returns *)
 let stream ?(quiet = 15.) (c : Conn.t) (f : push:(event -> unit) -> unit) : Conn.t =
   let c = Conn.set_header c "cache-control" "no-cache" in
   (* nginx collects what it passes on, unless it is told not to *)

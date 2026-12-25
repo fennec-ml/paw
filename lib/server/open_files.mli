@@ -2,7 +2,7 @@
 
     {[
       Open_files.allow_enough ();
-      Eio_main.run (fun env -> …)
+      Eio_main.run (fun env -> ignore (Server.run ~env router))
     ]} *)
 
 (** How many it may have open now, by the system's soft limit. *)

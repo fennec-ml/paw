@@ -1,9 +1,5 @@
-; paw — a standalone HTTP micro-framework for Eio. The HTTP vocabulary
-; (http/), the connection + typed state (conn/), the paw pipeline algebra +
-; routing (pipeline/, routing/), the Eio I/O shell (server/), the middleware
-; battery (middleware/), websockets (ws/), TLS + automatic HTTPS / ACME (tls/),
-; and the dev wire + livereload (dev/). No cohttp, no Lwt. What a path says (path/) is a
-; library of its own, since the pages in a browser read paths, too.
+; All of it is one library, in folders by what it is about. What a path says (path/) is one of its own, for the pages in a browser read
+; paths, too.
 (library
  (name paw)
  (public_name paw)

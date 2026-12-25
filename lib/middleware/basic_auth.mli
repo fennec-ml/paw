@@ -7,10 +7,9 @@
     the routes, only when every request to the endpoint should require credentials.
 
     {[
-      endpoint
-      |> Endpoint.app ssr_handler
-      |> Endpoint.pipe_matched
-           [ Basic_auth.make ~username:"admin" ~password:"admin" ~realm:"Admin" () ]
+      Paw.endpoint ()
+      |> Paw.get "/" home
+      |> Paw.use_matched (Basic_auth.make ~username:"admin" ~password:secret ~realm:"Admin" ())
     ]} *)
 
 (** Build the basic-auth paw guarding everything downstream. [realm] (default ["Restricted"])

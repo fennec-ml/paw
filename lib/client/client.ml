@@ -124,7 +124,7 @@ let stream ~net ?authenticator ?patience ?public ?(at_most = max_int) ?(redirect
 let request ~net ?authenticator ?patience ?public ?(at_most = 8 * 1024 * 1024) ?redirects ?meth ?headers ?(body = "") url =
   stream ~net ?authenticator ?patience ?public ~at_most ?redirects ?meth ?headers ~body:(Text body) url (fun answer -> { answer with body = Body.to_string answer.body })
 
-(* ---- websockets ---- *)
+(* websockets *)
 
 (* The server begins each of its messages anew, which spares an inflater for every connection, and so does this side. *)
 let extension = "permessage-deflate; server_no_context_takeover; client_no_context_takeover"

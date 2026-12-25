@@ -111,7 +111,7 @@ let parse ~boundary body =
   in
   List.filter_map Fun.id (List.rev found)
 
-(* ---- the same while it comes in ---- *)
+(* the same while it comes in *)
 
 let wrong why = raise (Body.Refused (400, "multipart/form-data: " ^ why))
 

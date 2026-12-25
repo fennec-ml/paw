@@ -14,7 +14,7 @@ let keep ~sw t = t.keep ~sw
 
 let tell line = Setting.tell "%s" line
 
-(* ──── which certificate ──── *)
+(* which certificate *)
 
 (* The names of the endpoints that a certificate can be ordered for, in their order, and those that lack something for it. What only
    this machine calls itself is none of them. *)
@@ -55,7 +55,7 @@ let choose ~dev ~net ~clock ?tls ?acme endpoints =
     Ok (Some (from (fun _ -> Some tls)))
   | _, None -> Ok None
 
-(* ──── the port of plain HTTP ──── *)
+(* the port of plain HTTP *)
 
 (* In development nobody comes there, unless an authority is to look. A host may want https at the usual port of plain HTTP, and then
    there is none for that. *)

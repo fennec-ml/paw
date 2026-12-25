@@ -1,52 +1,51 @@
-(** Graceful shutdown for {!Server.run}: stop accepting, let the requests being answered finish, then
-    close what is left — idle keep-alive connections and websockets, whose clients reconnect to the
-    next process. Eio's own [run_server ~stop] waits for every connection, which a browser's idle
-    keep-alive or websocket never ends.
+(** How a server comes to its end: nobody new is let in, the requests that have begun are answered, and what is open then is closed. Most
+    connections of browsers only wait for the next request, and a websocket would never end by itself.
 
-    The per-request cost is one uncontended atomic increment and decrement (a padded counter per
-    domain slot); the counts are summed only while shutting down. *)
+    {[
+      let drain = Drain.create () in
+      Drain.begin_stop drain;
+      Drain.quiet drain ~clock ~grace:10.;
+      Drain.close_websockets drain ~clock
+    ]}
+
+    A request costs one atomic addition at its beginning and one at its end, and each domain has a number of its own for that. *)
 
 (** What one server has open. *)
 type t
 
-(** Nothing is open yet, and it accepts. *)
 val create : unit -> t
 
-(** A request was read and is being answered. *)
-val enter : t -> unit
-
-(** Its answer was written (or the connection became a websocket). *)
-val leave : t -> unit
-
-(** A connection was accepted; its first request is not read yet. Once per connection. *)
+(** A connection is there, and nothing has come from it yet. *)
 val arrive : t -> unit
 
-(** That first request was read (call {!enter} first, so it is never uncounted), or the connection
-    ended without one. *)
+(** Its first request has come, after {!enter} for that, or it has ended without one. *)
 val depart : t -> unit
 
-(** Fresh connections (accepted, first request unread) right now. *)
-val fresh : t -> int
+(** A request is being answered. *)
+val enter : t -> unit
 
-(** How long {!quiet} waits for a fresh connection's first request (50 ms): a client connects to
-    send one at once, but a speculative preconnect may never send a byte. *)
-val first_request_grace : float
+(** Its answer was sent, or it has become a websocket. *)
+val leave : t -> unit
 
-(** Requests being answered right now, across every domain. *)
-val in_flight : t -> int
+(** {1 The end} *)
 
-(** Shutdown has begun: a response answered now closes its connection. *)
+val begin_stop : t -> unit
 val stopping : t -> bool
 
-(** Resolved when shutdown begins — the listeners' [~stop]. *)
+(** Resolved when it begins. *)
 val stopped : t -> unit Eio.Promise.t
 
-(** Begin the shutdown (idempotent). *)
-val begin_stop : t -> unit
-
-(** Block until no request is in flight and no fresh connection is waiting for its first request
-    (that one bounded by {!first_request_grace}), or [grace] seconds pass. *)
+(** Waits until no request is being answered, but not longer than [grace] seconds. *)
 val quiet : t -> clock:_ Eio.Time.clock -> grace:float -> unit
+
+(** So long a new connection is waited for: most have a request on its way, but browsers also open some that they may never use. *)
+val first_request_grace : float
+
+(** How many requests are being answered. *)
+val in_flight : t -> int
+
+(** From how many connections nothing has come yet. *)
+val fresh : t -> int
 
 (** {1 Websockets} *)
 

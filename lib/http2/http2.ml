@@ -108,7 +108,7 @@ let nonsense t =
     t.nonsense_since <- now
   end
 
-(* ---- the end of a stream ---- *)
+(* the end of a stream *)
 
 (* What was read may be sent again. The client hears of it now and then. *)
 let give_back t n =
@@ -142,7 +142,7 @@ let reset t s code =
     s.stop ()
   end
 
-(* ---- to send ---- *)
+(* to send *)
 
 let head t s ~status ~headers ~ends =
   Buffer.clear t.block;
@@ -195,7 +195,7 @@ let stream t s =
   let head ~status ~headers ~in_pieces:_ = head t s ~status ~headers ~ends:false in
   Answer_stream.send { head; bytes; piece = send_text t s ~ends:false; last = ignore } ~fs:t.dispatch.fs
 
-(* ---- a request ---- *)
+(* a request *)
 
 let answer t s handle =
   s.is_answered <- true;
@@ -282,7 +282,7 @@ let begins ?handle t id req ~ends =
       | `Stream _ -> answer t s (fun () -> Dispatch.conn t.dispatch ~body:(source t s body) req)
       | `Whole _ -> go_ahead t s body (* it is answered when all of it is there *)))
 
-(* ---- what comes ---- *)
+(* what comes *)
 
 let wrong why = raise (Ends (Frame.protocol_error, why))
 
@@ -460,7 +460,7 @@ let take t next (frame : Frame.t) =
   else if kind = Frame.goaway then begin if frame.stream <> 0 then wrong "a farewell of a stream" end
   else nonsense t (* priorities, and what nobody knows *)
 
-(* ---- from the beginning to the end ---- *)
+(* from the beginning to the end *)
 
 let goaway t code why =
   let last = Bytes.create 8 in

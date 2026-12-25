@@ -6,7 +6,7 @@ type store = { load : string -> data option; save : string -> data -> unit; dele
 let sign ~secret payload = Token.sign ~secret payload
 let verify ~secret token = Token.verify ~secret token
 
-(* ---- the store in memory ---- *)
+(* the store in memory *)
 
 let memory_store ?(ttl = 86400.) () =
   let sessions = Hashtbl.create 256 and mutex = Mutex.create () and next_sweep = ref 1024 in
@@ -22,7 +22,7 @@ let memory_store ?(ttl = 86400.) () =
     save = (fun id data -> locked (fun () -> let now = Unix.gettimeofday () in sweep now; Hashtbl.replace sessions id (now +. ttl, data)));
     delete = (fun id -> locked (fun () -> Hashtbl.remove sessions id)) }
 
-(* ---- the session of one request ---- *)
+(* the session of one request *)
 
 type t = {
   before : data;
@@ -49,7 +49,7 @@ let delete c name = changing (fun session -> session.data <- List.remove_assoc n
 let clear c = changing (fun session -> session.data <- []; session.is_renewed <- true) c
 let renew c = changing (fun session -> session.is_renewed <- true) c
 
-(* ---- the cookie ---- *)
+(* the cookie *)
 
 (* The data, or the key in the store, and until when. *)
 let encode ~until pairs = Http.encode_query (("_exp", Printf.sprintf "%.0f" until) :: pairs)

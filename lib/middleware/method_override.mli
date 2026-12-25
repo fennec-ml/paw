@@ -2,9 +2,7 @@
     field or the [X-HTTP-Method-Override] header. Only POST requests are rewritten.
 
     Place it early in an endpoint pipeline so later route matching sees the effective method:
-    {[
-      let pipeline = [ Method_override.make (); (* … routes … *) ]
-    ]}
+    {[ Paw.endpoint () |> Paw.prepend (Method_override.make ()) |> Paw.put "/orders/:id" create ]}
     Then a form posting [_method=PUT] is routed as a PUT. *)
 
 (** Build the method-override paw. [field] (default ["_method"]) is the form field consulted

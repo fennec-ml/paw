@@ -35,7 +35,7 @@ type t = {
     {[
       let told = ref [] in
       let ch = Ws_channel.make (fun text -> told := text :: !told) in
-      echo ch;
+      ch.on_text <- (fun text -> ch.send ("echo: " ^ text));
       ch.on_text "hare";
       assert (!told = [ "echo: hare" ])
     ]} *)

@@ -1,6 +1,10 @@
-(** To wait for something that another fiber of this domain does. Whoever is woken looks for himself whether it is so.
+(** To wait for something that another fiber of this domain does. Whoever is woken has to look whether it is so.
 
-    {[ while Queue.is_empty letters do Bell.await arrived done ]} *)
+    {[
+      let letters = Queue.create () and arrived = Bell.make ()
+      let rec next () = match Queue.take_opt letters with Some letter -> letter | None -> Bell.await arrived; next ()
+      let send letter = Queue.add letter letters; Bell.ring arrived
+    ]} *)
 
 type t
 

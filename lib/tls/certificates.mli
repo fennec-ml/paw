@@ -5,7 +5,14 @@
     hour, and never so often that the authority refuses to look at the name. Of several processes that share a store one orders, and
     all have it.
 
-    This knows neither the network nor a clock: {!Acme} gives it both. *)
+    This knows neither the network nor a clock: {!Acme} gives it both.
+
+    {[
+      let certificates env store order =
+        let clock = Eio.Stdenv.clock env in
+        let now () = Eio.Time.now clock and sleep = Eio.Time.sleep clock in
+        Certificates.make ~now ~sleep ~tell:prerr_endline ~store ~order [ "example.com"; "www.example.com" ]
+    ]} *)
 
 (** All that one process has of them, and its orders. *)
 type t

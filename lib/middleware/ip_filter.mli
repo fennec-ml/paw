@@ -1,13 +1,11 @@
-(** Allow or deny a request by client IP — lock an admin/internal endpoint to known networks, or pin a
-    webhook to its sender's ranges. Rules are addresses ([203.0.113.7], [::1]) or ranges of them
-    ([10.0.0.0/8], [2001:db8::/32]), see {!Ip.range}; one that is neither raises [Invalid_argument] when
-    the paw is made. Reads {!Conn.remote_ip}, so mount {!Trusted_proxy} first to filter the real client
-    behind a reverse proxy.
+(** Only for some addresses, or not for some, by {!Conn.remote_ip}. Behind a proxy {!Trusted_proxy} has to come before.
 
-    {[ admin |> Endpoint.use (Ip_filter.allow [ "10.0.0.0/8"; "203.0.113.7" ]) |> … ]} *)
+    {[ Paw.endpoint () |> Paw.use (Ip_filter.allow [ "10.0.0.0/8"; "203.0.113.7"; "2001:db8::/32" ]) |> Paw.get "/" home ]}
 
-(** Pass only clients matching one of [ips]; everything else (and an unknown peer IP) gets [403]. *)
+    What is no address and no range of them raises [Invalid_argument] when the paw is made. *)
+
+(** All others get a 403, and so does one whose address is not known. *)
 val allow : string list -> Pipeline.t
 
-(** Block clients matching one of [ips] with [403]; everything else (and an unknown peer IP) passes. *)
+(** These get a 403. *)
 val deny : string list -> Pipeline.t

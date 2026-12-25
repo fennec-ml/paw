@@ -3,10 +3,9 @@
     prefix + an atomic counter, so ids stay unique across worker domains.
 
     {[
-      Endpoint.pipe [ Request_id.make (); Logger.make () ]
-
-      (* read it downstream *)
-      let id = Request_id.current conn
+      Paw.endpoint ()
+      |> Paw.use (Request_id.make ())
+      |> Paw.get "/" (fun c -> Paw.text (Option.value (Request_id.current c) ~default:"none") c)
     ]} *)
 
 (** Build the request-id paw. [header] (default ["x-request-id"]) is both the inbound header

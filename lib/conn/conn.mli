@@ -14,12 +14,10 @@
     then answer. Builders return the conn so a later answerer short-circuits the pipeline:
 
     {[
-      let show_user c =
-        match path_param c "id" with
-        | None -> text ~status:400 c "missing id"
-        | Some id ->
-          let c = set_header c "x-cache" "miss" in
-          json c (User.to_json (User.find id))
+      let show c =
+        match Hashtbl.find_opt users (Conn.segment c "id") with
+        | None -> Conn.text ~status:404 c "nobody has this number"
+        | Some name -> Conn.text (Conn.set_header c "cache-control" "max-age=60") name
     ]}
 
     Server-side only — conns never cross to the client. *)
@@ -81,7 +79,7 @@ val body : t -> Body.source
           Conn.each_part c (fun part ->
               if part.filename <> None then
                 Eio.Path.with_open_out ~create:(`Exclusive 0o600) Eio.Path.(folder / Token.fresh ()) (fun file -> Eio.Flow.copy part.body file)
-              else note part.name (Body.to_string ~at_most:1000 part.body));
+              else Hashtbl.replace fields part.name (Body.to_string ~at_most:1000 part.body));
           Paw.text ~status:201 "stored" c)
     ]}
     Raises {!Body.Refused} for what is no such form, or breaks off, and the client gets that as an answer. *)
@@ -118,7 +116,7 @@ val over_https : t -> bool
     paw extracted from [X-Forwarded-For]. *)
 val remote_ip : t -> string option
 
-(** The HTTP version string (e.g. ["HTTP/1.1"] or ["HTTP/2"]). *)
+(** The HTTP version string (["HTTP/1.1"], ["HTTP/1.0"] or ["HTTP/2.0"]). *)
 val version : t -> string
 
 (** When this request started, epoch seconds — stamped once at {!make}. This is the single request
@@ -180,8 +178,7 @@ val body_params : t -> (string * string) list
 val body_param : t -> string -> string option
 
 (** Uploaded file parts from a [multipart/form-data] request body. Use this for incoming file
-    upload handlers; HTTP tests can send matching bodies with {!Hunt.Http.file} and
-    [~multipart]. *)
+    upload handlers. Those that are too large for the memory come with {!each_part}. *)
 val files : t -> Multipart.part list
 
 (** Accept a file upload: the uploaded file part (a [multipart/form-data] field) by form field name —
@@ -234,7 +231,7 @@ val get_exn : t -> 'a Assigns.key -> 'a
 
 (** Set the status code of the response. The answer that follows has it, unless it names one itself; after an answer it
     replaces the code, and alone it answers with an empty body.
-    {[ json (set_status 201 c) body ]} *)
+    {[ let created c body = Conn.json (Conn.set_status 201 c) body ]} *)
 val set_status : int -> t -> t
 
 (** Add a response header (accumulates; survives a later answering paw). *)
@@ -353,17 +350,14 @@ val halt : t -> t
 
 (** {1 The request a render serves} *)
 
-(** The conn the current SSR render is answering — [Some] inside a page's server-only data fetcher
-    (an app mounted with {!Paw.app} binds it around the render), [None] anywhere else. It is how a
-    server-rendered page reads per-request state — the session, a cookie, the signed-in user — the way
-    a Next.js server component reads [cookies()]:
+(** The connection for which a page is rendered at the moment, and [None] where none is: so whatever is deep in the page can look at a
+    cookie, the session, or who has signed in. {!Paw.app} and {!Endpoint.form} see to it.
     {[
-      let cart = Data.model_local Cart.codec "cart" ~fallback:Cart.empty
-          (Server_only.fn (fun () -> match Paw.Conn.current () with
-             | Some c -> Cart.of_session c | None -> Cart.empty))
+      Paw.app (fun _ -> Some (fun () ->
+          let theme = Option.bind (Conn.current ()) (fun c -> Conn.cookie c "theme") in
+          `Html (200, render ~dark:(theme = Some "dark"))))
     ]}
-    Read-only in spirit: a render cannot answer or redirect through it (the render's string is the
-    response). Writes to the session belong to a POST route or a form handler. *)
+    It is only to be looked at: the answer is what the page gives. *)
 val current : unit -> t option
 
 (** [with_current c f] runs [f] with [c] as {!current} (fiber-local; forked fibers inherit it). The

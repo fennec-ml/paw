@@ -6,8 +6,9 @@
     pages in a browser of its address: two paths are the same if these two strings are.
 
     {[
-      Paw_path.plain "//admin/./users/%35/" = "/admin/users/5"
-      Paw_path.covers "/admin" "/admin/users/5" && not (Paw_path.covers "/admin" "/administrator")
+      let () =
+        assert (Paw_path.plain "//admin/./users/%35/" = "/admin/users/5");
+        assert (Paw_path.covers "/admin" "/admin/users/5" && not (Paw_path.covers "/admin" "/administrator"))
     ]} *)
 
 (** The one form of a path: it begins with a slash and ends with none but in ["/"], no name in it is empty, ["."] and
