@@ -1,17 +1,21 @@
-(** HTTP Basic auth — answers 401 with a [WWW-Authenticate] challenge unless the request's
-    credentials match. Credentials are compared in constant time.
-
-    For protected routes, attach this paw with {!Endpoint.use_matched} or
-    {!Endpoint.pipe_matched}. That guards real matches, whose handlers never run without the
-    credentials, while keeping unrelated paths as 404. Attach it in the always phase, in front of
-    the routes, only when every request to the endpoint should require credentials.
+(** A name and a password, which a browser asks for by itself: enough for a page that a few people know, over https.
 
     {[
       Paw.endpoint ()
       |> Paw.get "/" home
-      |> Paw.use_matched (Basic_auth.make ~username:"admin" ~password:secret ~realm:"Admin" ())
-    ]} *)
+      |> Paw.use_matched (Basic_auth.make ~username:"admin" ~password:secret ())
+    ]}
 
-(** Build the basic-auth paw guarding everything downstream. [realm] (default ["Restricted"])
-    is shown in the browser's auth prompt. *)
+    With {!Paw.use_matched} what is not there stays a 404, and with {!Paw.use} nobody even learns that without the password. *)
+
+(** @param realm what it is for: some browsers show it *)
 val make : username:string -> password:string -> ?realm:string -> unit -> Pipeline.t
+
+(** The same for several people. A browser sends both with each request, so [verify] is asked each time. {!Token.same} compares without telling how
+    much was right.
+
+    {[ Paw.use_matched (Basic_auth.verified ~verify:(fun ~username ~password -> Hashtbl.find_opt users username = Some password) ()) ]} *)
+val verified : verify:(username:string -> password:string -> bool) -> ?realm:string -> unit -> Pipeline.t
+
+(** Who has passed. *)
+val username : Conn.t -> string option

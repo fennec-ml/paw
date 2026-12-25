@@ -1,32 +1,25 @@
-(* HTTP Basic auth — answer 401 with a challenge unless the credentials match. Credentials
-   are compared in constant time (no early exit on a length/byte mismatch). *)
+(* The password that a browser asks for by itself (RFC 7617). *)
 
-let lower = String.lowercase_ascii
+let name : string Assigns.key = Assigns.key "paw.basic_auth"
 
-(* the auth scheme is case-insensitive (RFC 7617): accept "Basic ", "basic ", "BASIC " *)
-let strip_basic (v : string) : string option =
-  if String.length v >= 6 && lower (String.sub v 0 6) = "basic " then
-    Some (String.sub v 6 (String.length v - 6))
-  else None
+let credentials c =
+  match Conn.req_header c "authorization" with
+  | Some value when String.length value > 6 && Headers.ci_equal (String.sub value 0 6) "basic " -> (
+    match Base64.decode (String.trim (String.sub value 6 (String.length value - 6))) with
+    | Ok both -> Option.map (fun at -> (String.sub both 0 at, String.sub both (at + 1) (String.length both - at - 1))) (String.index_opt both ':')
+    | Error _ -> None)
+  | _ -> None
 
-(* escape a realm for a quoted-string so a stray quote/backslash can't break the header *)
-let quote_realm (realm : string) : string =
-  let b = Buffer.create (String.length realm + 2) in
-  String.iter (fun ch -> if ch = '"' || ch = '\\' then Buffer.add_char b '\\'; Buffer.add_char b ch) realm;
-  Buffer.contents b
-
-let make ~username ~password ?(realm = "Restricted") () : Pipeline.t =
+let verified ~verify ?(realm = "Restricted") () : Pipeline.t =
  fun c ->
-  let ok =
-    match Option.bind (Conn.req_header c "authorization") strip_basic with
-    | Some enc -> (
-      match Base64.decode enc with
-      | Ok creds -> Token.same creds (username ^ ":" ^ password)
-      | Error _ -> false)
-    | None -> false
-  in
-  if ok then c
-  else
-    Conn.text ~status:401
-      (Conn.set_header c "www-authenticate" (Printf.sprintf "Basic realm=\"%s\"" (quote_realm realm)))
-      "Unauthorized"
+  match credentials c with
+  | Some (username, password) when verify ~username ~password -> Conn.assign c name username
+  | _ -> Challenge.answer "Basic" ~realm c
+
+let make ~username ~password =
+  (* both are looked at, whatever the first one says *)
+  verified ~verify:(fun ~username:one ~password:other ->
+      let its_name = Token.same one username and its_password = Token.same other password in
+      its_name && its_password)
+
+let username c = Conn.get c name

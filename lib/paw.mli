@@ -39,6 +39,15 @@ val serve :
   Endpoint.t list ->
   unit
 
+(** What Eio has for a program, the network, files and a clock, from when the server runs. So a handler gets to them:
+
+    {[
+      let app =
+        Paw.endpoint ()
+        |> Paw.get "/rates" (fun c -> Paw.json (Paw.Client.request ~net:(Paw.env ())#net "https://rates.example.com/v1/eur").body c)
+    ]} *)
+val env : unit -> Eio_unix.Stdenv.base
+
 (** [{"error":"Not Found","status":404}] and the like. *)
 val json_errors : Request_error.t -> Http.response
 

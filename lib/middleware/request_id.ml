@@ -1,30 +1,20 @@
-(* Request id — tag each request with a unique id (reusing an inbound one for trace
-   propagation), exposed in a typed assign and echoed in a response header. Domain-SAFE:
-   a one-time CSPRNG prefix + an Atomic counter, so ids stay unique across worker domains. *)
+(* One id for all that is said of a request, here and in the servers behind this one. *)
 
-(* one CSPRNG prefix per process (hex of 4 random bytes), so ids from different runs/domains
-   never collide; the Atomic counter makes them unique within the process *)
-let prefix = String.sub (Digest.to_hex (Digest.string (Token.random 16))) 0 8
-
-let counter = Atomic.make 0
+(* no two processes have the same one, and the number is another one each time, in whatever domain *)
+let prefix = Token.fresh ()
+let count = Atomic.make 0
 let key : string Assigns.key = Assigns.key "paw.request_id"
 
-(* an inbound id is reused for trace propagation, but only if it's a sane token: non-empty,
-   length-capped, and free of control bytes — so a client can't reflect a crafted value
-   (header-injection / log-forging) through us into the response and logs. *)
-let acceptable (v : string) : bool =
-  v <> ""
-  && String.length v <= 128
-  && String.for_all (fun ch -> Char.code ch >= 0x20 && Char.code ch <> 0x7f) v
+(* what a client sends stands in the log and in the answer *)
+let is_harmless id = id <> "" && String.length id <= 128 && String.for_all (fun c -> c >= ' ' && c < '\127') id
 
 let make ?(header = "x-request-id") () : Pipeline.t =
  fun c ->
   let id =
     match Conn.req_header c header with
-    | Some v when acceptable v -> v
-    | _ -> Printf.sprintf "%s-%x" prefix (Atomic.fetch_and_add counter 1)
+    | Some id when is_harmless id -> id
+    | _ -> prefix ^ "-" ^ string_of_int (Atomic.fetch_and_add count 1)
   in
   Conn.set_header (Conn.assign c key id) header id
 
-(* the request id assigned by {!make}, if any *)
-let current (c : Conn.t) : string option = Conn.get c key
+let current c = Conn.get c key

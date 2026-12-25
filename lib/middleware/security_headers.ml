@@ -1,23 +1,11 @@
-(* Security headers — adds a small set of conservative defaults to every response via a
-   before_send hook. Each default is set only if absent (an explicit header wins), and
-   [extra] lets an app add or override headers it needs (e.g. a Content-Security-Policy or
-   Strict-Transport-Security) — [extra] takes precedence. Header names are matched
-   case-insensitively, so an extra never duplicates a default. Declines (passes through). *)
+(* What a browser should not do with our pages. *)
 
-module H = Http
-
-let lower = String.lowercase_ascii
-let has k hs = List.exists (fun (hk, _) -> lower hk = lower k) hs
-let add k v hs = if has k hs then hs else (k, v) :: hs
-let set k v hs = (k, v) :: List.filter (fun (hk, _) -> lower hk <> lower k) hs
+let usual = [ ("X-Content-Type-Options", "nosniff"); ("X-Frame-Options", "SAMEORIGIN"); ("Referrer-Policy", "strict-origin-when-cross-origin") ]
 
 let make ?(extra = []) () : Pipeline.t =
- fun c ->
-  Conn.before_send c (fun r ->
-      let h = r.H.headers in
-      (* app-supplied extras win (replace any same-named header, ours included) *)
-      let h = List.fold_left (fun h (k, v) -> set k v h) h extra in
-      let h = add "X-Content-Type-Options" "nosniff" h in
-      let h = add "X-Frame-Options" "SAMEORIGIN" h in
-      let h = add "Referrer-Policy" "strict-origin-when-cross-origin" h in
-      { r with H.headers = h })
+  let usual = List.filter (fun (name, _) -> not (Headers.mem extra name)) usual in
+  let add r =
+    let kept = if extra = [] then r.Http.headers else List.filter (fun (name, _) -> not (Headers.mem extra name)) r.Http.headers in
+    { r with Http.headers = List.fold_left (fun all (name, value) -> if Headers.mem all name then all else (name, value) :: all) (extra @ kept) usual }
+  in
+  fun c -> Conn.before_send c add

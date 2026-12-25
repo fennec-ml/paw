@@ -19,4 +19,4 @@ type agreed = {
     version of them, and 403 that it is not for that page.
     @param origins the hosts of those whose pages may come. Without it those of [host], which is that of the request.
     @param protocols those that the app speaks, the best first *)
-val answer : ?origins:Host_pattern.t list -> ?protocols:string list -> host:string -> Http.request -> (agreed, Http.response) result
+val answer : ?origins:Origin.rule list -> ?protocols:string list -> host:string -> Http.request -> (agreed, Http.response) result

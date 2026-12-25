@@ -1,17 +1,19 @@
-(** Token-bucket rate limiting. Each client key holds up to [capacity] tokens, refilled at
-    [per_second] tokens/sec; each request spends one. An empty bucket answers [429] with a
-    [Retry-After]. Thread-safe across the server's worker domains.
+(** So many requests for each client, and no more: whoever comes too often gets a 429, with a [Retry-After].
 
     {[
-      Endpoint.pipe_matched [ Rate_limit.make ~capacity:100 ~per_second:10. () ]
-    ]} *)
+      Paw.endpoint ()
+      |> Paw.post "/login" create
+      |> Paw.use_matched (Paw.under [ "/login" ] (Rate_limit.make ~capacity:5 ~per_second:0.1 ()))
+    ]}
 
-(** [make ?key ?capacity ?per_second ?now ?deny ()] builds the limiter. [key] identifies the client
-    (default: the peer's address, of IPv6 its network, {!Ip.counts_as}, else the first [X-Forwarded-For]
-    hop, else a single shared bucket — fail-closed); [capacity] is the burst size (default 100);
-    [per_second] the sustained refill rate (default 10); [now] overrides the clock (for tests). [deny retry_after] renders the refusal —
-    the default answers [429] plain text + [Retry-After]; a JSON API overrides it to answer in its
-    own error envelope (keep the [Retry-After] header — the seconds are the argument). *)
+    It counts what comes to this process, in memory. *)
+
+(** @param key who counts as one: without it an address, and of IPv6 the network that it is in ({!Ip.counts_as}). Behind a proxy {!Trusted_proxy} has to
+    come before, or else all are one.
+    @param capacity so many at once: 100
+    @param per_second and so many go on for ever: 10
+    @param deny the answer, which gets the number of seconds after which it is worth to come again
+    @param now for a test, in seconds *)
 val make :
   ?key:(Conn.t -> string) ->
   ?capacity:int ->

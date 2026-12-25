@@ -56,4 +56,3 @@ let%test "what is not known is not in it" =
   let json = to_compact_json { sample with ip = None; req_id = None; referer = None; user_agent = None } in
   not (List.exists (Hunt_unit.contains json) [ "error"; "ip"; "req_id"; "referer"; "user_agent" ])
 
-let%test "whatever a client sends, it is JSON" = json_escape "a\"b\\c\nd\te\001f\127\xffg" = {|a\"b\\c\nd\te\u0001f\u007f|} ^ "\u{fffd}g"

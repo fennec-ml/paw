@@ -84,3 +84,14 @@ val encode_query : (string * string) list -> string
 
 (** The text itself if it is one, and U+FFFD in place of bytes that are no letter: what a browser makes of them. *)
 val utf_8 : string -> string
+
+(** {1 Text in a page} *)
+
+(** A text as it stands in HTML or XML, between tags or in the quotes of an attribute. Whatever somebody else has written goes through this,
+    or they can put scripts into the page: ["<b>"] is ["&lt;b&gt;"]. *)
+val escape_html : string -> string
+
+(** A text as it stands between the quotes of JSON.
+
+    {[ let greeting name = Printf.sprintf {|{"hello":"%s"}|} (Http.escape_json name) ]} *)
+val escape_json : string -> string

@@ -1,29 +1,21 @@
-(* Verify the HMAC signature on an inbound webhook (GitHub, Slack, and providers that sign the raw body
-   with a shared secret) before trusting it. {!verify} is the pure check — constant-time, tolerant of a
-   [sha256=]/[sha1=] provider prefix and of upper/lower-case hex — for wiring a provider's exact scheme
-   (e.g. Stripe's timestamped [t=…,v1=…], which you split yourself). {!guard} is the drop-in paw for the
-   common case: it reads the signature header and 401s unless it verifies over the raw request body.
-
-   {[ hooks |> Endpoint.use (Webhook.guard ~secret:gh_secret ()) |> Endpoint.post "/gh" handle ]} *)
+(* The signature of a body, by whoever knows the secret. *)
 
 type algo = SHA1 | SHA256
 
-let hmac_hex algo ~(secret : string) (body : string) : string =
+let digits algo ~secret body =
   match algo with SHA1 -> Digestif.SHA1.(to_hex (hmac_string ~key:secret body)) | SHA256 -> Digestif.SHA256.(to_hex (hmac_string ~key:secret body))
 
-(* drop a [sha256=]/[sha1=] provider prefix; a bare hex digest is left as-is *)
-let strip_algo s =
-  let pre p = String.length s >= String.length p && String.sub s 0 (String.length p) = p in
-  if pre "sha256=" then String.sub s 7 (String.length s - 7) else if pre "sha1=" then String.sub s 5 (String.length s - 5) else s
+let prefix = function SHA1 -> "sha1=" | SHA256 -> "sha256="
 
-let verify ?(algo = SHA256) ~(secret : string) ~(body : string) (signature : string) : bool =
-  Token.same (String.lowercase_ascii (strip_algo (String.trim signature))) (hmac_hex algo ~secret body)
+let verify ?(algo = SHA256) ~secret ~body signature =
+  let signature = String.lowercase_ascii (String.trim signature) and prefix = prefix algo in
+  let from = if String.starts_with ~prefix signature then String.length prefix else 0 in
+  Token.same (String.sub signature from (String.length signature - from)) (digits algo ~secret body)
 
-(* the PRODUCER's counterpart: the exact header value a signed OUTBOUND webhook carries. Prefixed
-   GitHub-style ([sha256=<hex>]), which [verify] accepts as-is — the emitting service and its
-   consumers share one pair of functions and can never drift. *)
-let sign ?(algo = SHA256) ~(secret : string) (body : string) : string =
-  (match algo with SHA1 -> "sha1=" | SHA256 -> "sha256=") ^ hmac_hex algo ~secret body
+let sign ?(algo = SHA256) ~secret body = prefix algo ^ digits algo ~secret body
 
-let guard ?(header = "x-hub-signature-256") ?(algo = SHA256) ~(secret : string) () : Pipeline.t =
- fun c -> ( match Conn.req_header c header with Some s when verify ~algo ~secret ~body:(Conn.req c).Http.body s -> c | _ -> Conn.text ~status:401 c "Invalid signature")
+let guard ?(header = "x-hub-signature-256") ?algo ~secret () : Pipeline.t =
+ fun c ->
+  match Conn.req_header c header with
+  | Some signature when verify ?algo ~secret ~body:(Conn.req c).body signature -> c
+  | _ -> Conn.text ~status:401 c "Invalid signature"

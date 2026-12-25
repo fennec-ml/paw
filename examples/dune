@@ -1,6 +1,5 @@
-; A cookbook of standalone paw services, simplest -> enterprise. Each is a
-; complete program linking paw + the Eio entry point and nothing else.
-; Run any: `dune exec examples/paw_cookbook/<name>.exe`.
+; Each is a whole program: dune exec examples/hello.exe
+
 (executables
- (names hello json_api crud middleware sessions websocket sse virtual_hosts tls_byo_cert https_acme)
- (libraries paw eio_main))
+ (names chat gateway hello hosts https login progress tasks upload)
+ (libraries paw eio eio.unix unix))

@@ -1,30 +1,27 @@
-(* Content-negotiation guard: 406 the request unless its [Accept] header accepts one of the media
-   types this endpoint serves (Plug's [:accepts]). A missing/empty [Accept] means "no preference" and
-   passes. Matching is by media range — ["*/*"] and ["type/*"] count, and an explicit [q=0] refuses a
-   range. Only parses when an [Accept] header is present, and only on the endpoint that mounts it. *)
+(* What a client can read (RFC 9110 §12.5.1). *)
 
-let split_media s =
-  match String.index_opt s '/' with
-  | Some i -> (String.sub s 0 i, String.sub s (i + 1) (String.length s - i - 1))
-  | None -> (s, "")
+(* "text/*;q=0.5" is ("text", "*", 0.5) *)
+let range entry =
+  match String.split_on_char ';' (String.lowercase_ascii entry) with
+  | [] -> None
+  | media :: parameters ->
+    let quality parameter = match String.split_on_char '=' (String.trim parameter) with [ "q"; q ] -> float_of_string_opt (String.trim q) | _ -> None in
+    let q = Option.value (List.find_map quality parameters) ~default:1. in
+    ( match String.split_on_char '/' (String.trim media) with [ kind; one ] -> Some (kind, one, q) | _ -> None)
 
-(* does media range [range] (e.g. ["application/*"]) cover the concrete type [offered]? *)
-let range_accepts range offered =
-  let rt, rs = split_media range and ot, os = split_media offered in
-  (rt = "*" || rt = ot) && (rs = "*" || rs = os)
+(* the most exact range that a type is in says whether it is wanted: "text/html;q=0, */*" is everything but HTML *)
+let is_wanted ranges offered =
+  let its_kind, its_one = match String.split_on_char '/' offered with [ kind; one ] -> (kind, one) | _ -> (offered, "") in
+  let find want = List.find_map (fun (kind, one, q) -> if (kind, one) = want then Some q else None) ranges in
+  let ( ||| ) found next = match found with Some _ -> found | None -> next () in
+  let q = find (its_kind, its_one) ||| (fun () -> find (its_kind, "*")) ||| fun () -> find ("*", "*") in
+  Option.value q ~default:0. > 0.
 
-let make (offered : string list) : Pipeline.t =
- fun c ->
-  match Conn.req_header c "accept" with
-  | None | Some "" -> c (* no preference → serve it *)
-  | Some accept ->
-    (* one [Accept] entry like ["application/json;q=0.9"]: take the media range, honour an explicit q=0 *)
-    let entry_ok entry =
-      match String.split_on_char ';' entry with
-      | [] -> false
-      | mr :: params ->
-        let mr = String.trim mr in
-        let refused = List.exists (fun p -> match String.split_on_char '=' (String.trim p) with [ "q"; v ] -> ( match float_of_string_opt (String.trim v) with Some q -> q <= 0. | None -> false) | _ -> false) params in
-        (not refused) && List.exists (range_accepts mr) offered
-    in
-    if List.exists entry_ok (String.split_on_char ',' accept) then c else Conn.text ~status:406 c "Not Acceptable"
+let make offered : Pipeline.t =
+  let offered = List.map String.lowercase_ascii offered in
+  fun c ->
+    match String.concat "," (Conn.req_headers c "accept") with
+    | "" -> c
+    | accept ->
+      let ranges = List.filter_map range (String.split_on_char ',' accept) in
+      if List.exists (is_wanted ranges) offered then c else Conn.text ~status:406 c "Not Acceptable"

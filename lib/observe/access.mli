@@ -47,9 +47,6 @@ val is_error : t -> bool
 (** One object of JSON on one line, as {!Logger} writes it. What is not known is not in it. *)
 val to_compact_json : t -> string
 
-(** A text as it stands between the quotes of JSON. *)
-val json_escape : string -> string
-
 (** What is said of an exception: which one, and where the project's own code has raised it, as in ["Not_found (web/den.ml:12)"]. The
     place is known in a build with [-g] that records backtraces ([OCAMLRUNPARAM=b]).
     @param exists whether a source file is one of the project, which it is if it is there *)

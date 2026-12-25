@@ -24,7 +24,7 @@ let as_text what =
 let as_json what =
   let status = status what in
   Http.respond ~status ~headers:(headers what) ~content_type:"application/json; charset=utf-8"
-    (Printf.sprintf {|{"error":"%s","status":%d}|} (Access.json_escape (Http.reason_phrase status)) status)
+    (Printf.sprintf {|{"error":"%s","status":%d}|} (Http.escape_json (Http.reason_phrase status)) status)
 
 let no_answer ~on_error (req : Http.request) = function
   | [] -> on_error (No_route req)

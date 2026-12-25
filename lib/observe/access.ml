@@ -55,27 +55,9 @@ let failure ?(exists = is_there) exn backtrace =
   let place = Option.bind (Printexc.backtrace_slots backtrace) (fun slots -> List.find_map own (Array.to_list slots)) in
   Printexc.to_string exn ^ Option.value place ~default:""
 
-(* A client may send bytes that are no text, and with those the line would be no JSON. *)
-let json_escape text =
-  if String.for_all (fun c -> c >= ' ' && c < '\127' && c <> '"' && c <> '\\') text then text
-  else begin
-    let b = Buffer.create (String.length text + 8) in
-    let put = function
-      | '"' -> Buffer.add_string b {|\"|}
-      | '\\' -> Buffer.add_string b {|\\|}
-      | '\n' -> Buffer.add_string b {|\n|}
-      | '\r' -> Buffer.add_string b {|\r|}
-      | '\t' -> Buffer.add_string b {|\t|}
-      | c when c < ' ' || c = '\127' -> Printf.bprintf b {|\u%04x|} (Char.code c)
-      | c -> Buffer.add_char b c
-    in
-    String.iter put (Http.utf_8 text);
-    Buffer.contents b
-  end
-
 let to_compact_json a =
   let b = Buffer.create 256 in
-  let text name value = Printf.bprintf b {|,"%s":"%s"|} name (json_escape value) in
+  let text name value = Printf.bprintf b {|,"%s":"%s"|} name (Http.escape_json value) in
   let known name = Option.iter (text name) in
   Printf.bprintf b {|{"ts":%.6f|} a.ts;
   text "method" a.meth;

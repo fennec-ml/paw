@@ -1,13 +1,7 @@
-(** HTTP Bearer-token auth (RFC 6750) — answers 401 with a [WWW-Authenticate: Bearer] challenge
-    unless the request carries an [Authorization: Bearer <token>] that [verify] accepts. The standard
-    API-auth guard (paw's {!Basic_auth} is for browser prompts; this is for tokens / API keys).
-
-    For protected routes attach it with {!Endpoint.use_matched}/{!Endpoint.pipe_matched} (guards real
-    matches, keeps unrelated paths a 404); use the always phase to require a token on every request.
+(** Only for programs that send a token which you know, as [Authorization: Bearer …]. All others get a 401.
 
     {[ Paw.endpoint () |> Paw.post "/orders" create |> Paw.use_matched (Bearer_auth.make ~verify:is_ours ()) ]} *)
 
-(** Build the bearer-auth paw. [verify token] decides validity — do the lookup there (it may do IO),
-    and compare secrets in constant time to avoid a timing oracle. [realm] (default ["Restricted"])
-    is reported in the challenge. *)
+(** @param verify may ask a database. {!Token.same} compares without telling how much was right.
+    @param realm what it is for, which the 401 says *)
 val make : verify:(string -> bool) -> ?realm:string -> unit -> Pipeline.t

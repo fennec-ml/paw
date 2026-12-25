@@ -18,7 +18,7 @@ let ask ?(meth = Http.GET) ?(version = "HTTP/1.1") ?(without = "") ?origins ?pro
   in
   let changed = List.map fst more in
   let headers = List.filter (fun (name, _) -> name <> without && not (List.mem name changed)) usual @ more in
-  answer ?origins:(Option.map (List.map Origin.pattern) origins) ?protocols ~host:"a.example.com" (Http.make_request ~meth ~path:"/ws" ~version ~headers ())
+  answer ?origins:(Option.map (List.map Origin.rule) origins) ?protocols ~host:"a.example.com" (Http.make_request ~meth ~path:"/ws" ~version ~headers ())
 
 let%test "what the RFC has as its example" =
   match ask [] with Ok { compressed = `No; protocol = None; headers } -> Headers.get headers "sec-websocket-accept" = Some "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" | _ -> false

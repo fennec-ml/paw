@@ -1,5 +1,5 @@
-(** The server, of HTTP/1.1 and HTTP/2. {!Paw.serve} runs it for a program that has nothing else to do; this is for one that has an event loop already, or
-    wants more to say.
+(** The server, of HTTP/1.1, HTTP/2 and websockets. {!Paw.serve} runs it for a program that has nothing else to do. This is for one that has
+    an event loop already, or more to say.
 
     {[
       Server.main @@ fun env ->
@@ -10,19 +10,48 @@
         | Ok () -> ()
         | Error (`Port_in_use port) -> Printf.eprintf "port %d is in use\n" port
         | Error (`Bad_plan why) -> prerr_endline why)
-    ]} *)
+    ]}
 
-val dev_urls : ?tls:bool -> Endpoint.t Host_router.t -> (string * string) list
-(** The [urls] {!run} will announce in dev — each endpoint at its forced port (base+1+i, base from
-    PAW_PORT or 4000) — known BEFORE the bind, so boot code (seeding, mailing a link) can resolve
-    {!Url.absolute} to the ports the server is about to listen on. [[]] for an impossible port plan
-    ({!run} reports that one). *)
+    {1 What a client may do}
 
+    Nobody holds a place by being slow on purpose, and nobody loses one for a bad connection: what counts is that it goes on. Within
+    [timeout] the handshake of TLS has to be done, the next request has to begin, and then its head has to be complete. Of a body 16 KB have to
+    come in each [timeout], and of an answer something has to be taken in two of them, however large it is: a phone may take an hour for a file.
+    A head has at most 64 KB. Whoever does not keep to this gets a 408, 413 or 431, or is let go. {!Ws_channel} says what holds for websockets.
+
+    With HTTP/2 a client asks for many things at once on one connection: 128 of them are answered at a time, and one that was called off counts
+    until its handler is done. They have 32 MB together for bodies that are read as a whole. Whoever sends a thousand frames within ten seconds that
+    ask for nothing is let go, as is one with a head of more than 64 KB. A websocket needs HTTP/1.1, which browsers know.
+
+    Each connection is an open file. When the process has as many as it may, nobody new is let in until some are closed, and stderr says so. *)
+
+(** As [Eio_main.run], for a program with a server: it asks the system for enough open files, which has to come before the event loop begins. *)
 val main : (Eio_unix.Stdenv.base -> 'a) -> 'a
-(** As [Eio_main.run], for a program that {!run}s a server: each connection is an open file, and it asks the
-    system for enough of them. That has to come before the event loop begins. {!Paw.serve} does it by itself.
-    {[ Server.main (fun env -> Server.run ~env router) ]} *)
 
+(** Serves these endpoints until SIGINT or SIGTERM comes. Then nobody new is let in, what has been asked is answered, and the rest is closed, see
+    {!Drain}: a browser comes back to the next server.
+
+    In production there is one port for all, at every address of the machine, and as many domains as it has cores. In development there is
+    one domain, and each endpoint has a port of its own beside the common one, for this machine only. {!Listener} says how [PAW_HOST] and
+    [PAW_PORT] change that, and systemd can have opened the socket already.
+
+    @param timeout how many seconds a client is waited for that does not go on: 30
+    @param request_timeout how many seconds a handler may take, before the client gets a 503. Without it there is no limit, and nothing to pay
+    for one.
+    @param grace so many seconds the requests of the last moment have to come to their end: 10
+    @param max_conns so many connections at a time, idle ones and websockets among them: 10,000. Who comes then waits.
+    @param max_body so many bytes a body has at most, where neither {!Endpoint.max_body} nor the route says something else: 8 MB
+    @param held sockets that listen already, each with its port. Who starts one server after the other can keep them open in between, so
+    that whoever comes meanwhile waits and is not refused. One whose port is not needed is closed.
+    @param proxied every connection begins with a line of its proxy that says who it is for (the PROXY protocol of HAProxy, of load balancers in
+    clouds, and of nginx for streams), as it is for a proxy that passes TLS on. Whoever comes without it is let go, since otherwise anybody could
+    say so. Without this [PAW_PROXY_PROTOCOL] decides, or else it is not so.
+    @param parallelism how many domains, or else [PAW_PARALLELISM]
+    @param dev whether this is development, or else {!Setting.is_dev}
+    @param https where certificates come from. In production port 80 (or [PAW_HTTP_PORT]) is open, too, and sends everybody on to there.
+    @param on_error the answers to what goes wrong, {!Request_error.as_text} without it
+    @param on_access hears of each request when it is over. If nobody listens it costs nothing.
+    @param on_listen hears when it listens, and where *)
 val run :
   ?timeout:float ->
   ?request_timeout:float ->
@@ -40,49 +69,9 @@ val run :
   env:Eio_unix.Stdenv.base ->
   Endpoint.t Host_router.t ->
   (unit, [ `Bad_plan of string | `Port_in_use of int ]) result
-(** Run a {!Host_router} table, blocking until SIGINT/SIGTERM (graceful: stop accepting, let the
-    requests being answered finish, then close idle keep-alive connections and websockets — their
-    clients reconnect to the next process; see {!Drain}). Prod: ONE routed port at every address of
-    the machine, worker domains per core. Dev: the routed gateway + one forced convenience port per
-    endpoint, for this machine only. [PAW_HOST] and [PAW_PORT] say where else, see {!Listener}, and
-    what systemd has opened for this process (a [.socket] unit) comes before both.
-    Route tables compile ONCE here, never per request. Method-aware misses (405 + [Allow],
-    auto-OPTIONS) are computed only after every endpoint declines — off the hot path.
 
-    {b What a client may do.} No client can hold its place by being slow on purpose, and none loses it
-    for a bad connection, since what counts is that it goes on. Within [timeout] the TLS handshake has
-    to be done, the next request has to begin, and then its head has to be complete; of a body 16 KB
-    have to come in each [timeout], and of an answer something has to be taken in two of them — whatever
-    the size, so a phone may take an hour for a large file. A head has at most 64 KB, and a body [max_body] unless its route says something else. Websockets
-    have limits of their own, see {!Ws_channel}. Whoever does not keep to this is answered with 408, 413
-    or 431, or is let go. What an answer waits for by itself has no limit but [request_timeout].
+(** The [env] that {!run} was given, for whoever comes later: a handler, for instance. Without a server it raises [Invalid_argument]. *)
+val env : unit -> Eio_unix.Stdenv.base
 
-    {b Open files.} Each connection is one. When the process has as many as it may, nobody new is let in
-    until some are closed, which is told on stderr. {!main} asks the system for enough of them.
-
-    @param timeout          how long to wait for a client that does not go on, seconds (default 30) —
-                            arms only when the read actually blocks.
-    @param request_timeout  per-request handler deadline, seconds; [<= 0] (default) = OFF — a
-                            per-request Eio timer is costly, so the deadline is opt-in.
-    @param grace            on SIGINT/SIGTERM, how long requests being answered may still run before
-                            the server closes their connections, seconds (default 10).
-    @param max_conns        so many connections at a time (default 10_000), websockets and idle ones too.
-                            Who comes when all are taken waits in the system's queue.
-    @param max_body         so many bytes a body has at most (default 8 MB), where neither {!Endpoint.max_body} nor the route
-                            says something else.
-    @param held             sockets that listen already, each with its port. Who starts servers one after the other can keep them
-                            open in between, so that whoever comes meanwhile waits and is not refused. One whose port
-                            is not needed is closed.
-    @param proxied          every connection begins with a line of its proxy that says who it is for (the PROXY protocol of HAProxy, of the
-                            load balancers of clouds, and of nginx for streams): for one that passes TLS on as it is. Whoever comes
-                            without it is let go, for else anybody could say so. Default: [PAW_PROXY_PROTOCOL], else no.
-    @param parallelism      worker domains; auto (1 in dev, all cores in prod) or PAW_PARALLELISM.
-    @param dev              dev mode; default from the build/env ({!Setting.is_dev}).
-    @param https            where its certificate comes from, see {!Https}; absent = plain HTTP. In production
-                            port 80 is open beside it ([PAW_HTTP_PORT] sets another one), and whoever
-                            comes there is sent on.
-    @param on_error         the answers to what goes wrong; default {!Request_error.as_text}.
-    @param on_access        called once per finished request with its {!Access.t} (final status,
-                            µs duration, post-gzip bytes). ZERO-COST when absent: with no sink, the
-                            event is never built.
-    @param on_listen        called when it listens, with what there is to tell. *)
+(** Where each endpoint will be in development, before it is: for a link that is mailed, or data that is made, before {!run}. *)
+val dev_urls : ?tls:bool -> Endpoint.t Host_router.t -> (string * string) list

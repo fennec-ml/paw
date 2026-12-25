@@ -16,17 +16,20 @@
   digestif
   base64
   zlib
-  bigstringaf
-  cstruct
   tls
   tls-eio
   x509
-  ca-certs
+  ptime
   domain-name
   ipaddr
-  zarith
-  ptime
+  ca-certs
   mirage-crypto
-  mirage-crypto-rng.unix))
+  mirage-crypto-pk
+  mirage-crypto-rng.unix
+  bigstringaf
+  cstruct
+  mtime
+  optint
+  zarith))
 
 (include_subdirs unqualified)

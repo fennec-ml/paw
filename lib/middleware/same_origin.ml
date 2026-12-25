@@ -3,7 +3,7 @@
 let is_safe : Http.meth -> bool = function GET | HEAD | OPTIONS -> true | _ -> false
 
 let make ?(origins = []) () : Pipeline.t =
-  let origins = List.map Origin.pattern origins in
+  let origins = List.map Origin.rule origins in
   let may_come c =
     let req = Conn.req c in
     let origin = Origin.of_request req in

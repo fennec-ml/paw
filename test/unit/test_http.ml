@@ -61,3 +61,7 @@ let%test "split an address"   =
 let%test "a request has the one form of its path, and what the client wrote beside it" =
   let r = make_request ~meth:GET ~path:"//admin/./users/%35/" () in
   r.path = "/admin/users/5" && r.raw_path = "//admin/./users/%35/" && (make_request ~meth:GET ~path:"" ()).path = "/"
+
+let%test "whatever a text has in it, it is JSON" = escape_json "a\"b\\c\nd\te\001f\127\xffg" = {|a\"b\\c\nd\te\u0001f\u007f|} ^ "\u{fffd}g"
+let%test "a text in a page is a text" = escape_html {|<a href='x'>"R&D"</a>|} = "&lt;a href=&#39;x&#39;&gt;&quot;R&amp;D&quot;&lt;/a&gt;"
+let%test "what has nothing to escape is not copied" = let text = "Grüße" in escape_html text == text

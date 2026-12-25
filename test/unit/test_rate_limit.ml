@@ -31,20 +31,25 @@ let%test "bucket refills over time" =
   a = 200 && b = 429 && d = 200
 
 let%test "separate keys get separate buckets" =
-  let rl = make ~capacity:1 ~per_second:0. ~now:(fun () -> 0.) () in
-  let one k = status_ (rl (Conn.make (req_ ~headers:[ ("x-forwarded-for", k) ] "/x"))) in
-  one "1.1.1.1" = 200 && one "2.2.2.2" = 200 && one "1.1.1.1" = 429
+  let rl = make ~key:(fun c -> Option.get (Conn.req_header c "x-key")) ~capacity:1 ~per_second:0. ~now:(fun () -> 0.) () in
+  let one key = status_ (rl (Conn.make (req_ ~headers:[ ("x-key", key) ] "/x"))) in
+  one "a" = 200 && one "b" = 200 && one "a" = 429
 
-let%test "sweep_dead evicts fully-recovered buckets, keeps in-debt ones (bounds the table)" =
-  let cap = 5.0 in
-  let table : (string, bucket) Hashtbl.t = Hashtbl.create 8 in
-  Hashtbl.replace table "full" { tokens = cap; last = 0. };
-  Hashtbl.replace table "recovered" { tokens = 1.; last = 0. } (* +4 over 8s @0.5/s ⇒ full *);
-  Hashtbl.replace table "in_debt" { tokens = 0.; last = 7.5 } (* +0.25 over 0.5s ⇒ still in debt *);
-  sweep_dead ~cap ~per_second:0.5 ~now:8.0 table;
-  (not (Hashtbl.mem table "full"))
-  && (not (Hashtbl.mem table "recovered"))
-  && Hashtbl.mem table "in_debt"
+let%test "nobody gets another bucket by what they say of themselves" =
+  let rl = make ~capacity:1 ~per_second:0. ~now:(fun () -> 0.) () in
+  let one address = status_ (rl (Conn.make (req_ ~headers:[ ("x-forwarded-for", address) ] "/x"))) in
+  one "1.1.1.1" = 200 && one "2.2.2.2" = 429
+
+let%test "what has filled up again is thrown away, and what has not is kept" =
+  let buckets = Hashtbl.create 8 in
+  List.iter (fun (key, tokens, last) -> Hashtbl.replace buckets key { tokens; last }) [ ("full", 5., 0.); ("filled", 1., 0.); ("in debt", 0., 7.5) ];
+  sweep ~capacity:5. ~per_second:0.5 ~now:8. { lock = Mutex.create (); buckets; swept = neg_infinity };
+  List.of_seq (Hashtbl.to_seq_keys buckets) = [ "in debt" ]
+
+let%test "domains that count at the same time count right" =
+  let rl = make ~key:(fun _ -> "k") ~capacity:1000 ~per_second:0. ~now:(fun () -> 0.) () in
+  let some () = List.length (List.filter (fun _ -> status_ (rl (Conn.make (req_ "/x"))) = 200) (List.init 400 Fun.id)) in
+  List.fold_left ( + ) 0 (List.map Domain.join (List.init 3 (fun _ -> Domain.spawn some))) = 1000
 
 let%test "a custom ~deny renders the refusal (an API's JSON envelope) and gets the retry-after" =
   let rl =

@@ -1,10 +1,6 @@
-(** Method override — lets an HTML form POST act as PUT/PATCH/DELETE, via a [_method] form
-    field or the [X-HTTP-Method-Override] header. Only POST requests are rewritten.
+(** Lets a form of HTML say PUT, PATCH or DELETE, in a field of its own: a browser sends a POST for all of them. It has to come before the routes.
 
-    Place it early in an endpoint pipeline so later route matching sees the effective method:
     {[ Paw.endpoint () |> Paw.prepend (Method_override.make ()) |> Paw.put "/orders/:id" create ]}
-    Then a form posting [_method=PUT] is routed as a PUT. *)
 
-(** Build the method-override paw. [field] (default ["_method"]) is the form field consulted
-    when the [header] (default ["x-http-method-override"]) is absent. *)
+    The form has [<input type="hidden" name="_method" value="PUT">] then. A program can say it in a header. *)
 val make : ?field:string -> ?header:string -> unit -> Pipeline.t

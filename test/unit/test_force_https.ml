@@ -35,3 +35,7 @@ let%test_unit "hsts emitted on https response" =
   let cs = fh2 (Conn.make (req_ ~host:"example.com" ~headers:[ ("x-forwarded-proto", "https") ] "/")) in
   let rs = finalize_ (Conn.text cs "x") in
   Hunt_unit.check "hsts present" (Headers_.get rs.H.headers "strict-transport-security" <> None)
+
+let%test "the hosts below need not be in the promise" =
+  let c = make ~hsts:300 ~subdomains:false () (Conn.make (req_ ~host:"example.com" ~scheme:"https" "/")) in
+  Headers_.get (finalize_ (Conn.text c "x")).H.headers "strict-transport-security" = Some "max-age=300"

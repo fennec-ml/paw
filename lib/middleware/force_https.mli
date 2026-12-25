@@ -1,12 +1,9 @@
-(** Force HTTPS — redirects plain-http requests to https. Whoever came over https, to this server
-    or to a proxy in front of it, passes ({!Conn.over_https}).
+(** Sends everybody on to https who has come without, to this server or to the proxy in front of it ({!Conn.over_https}). {!Paw.serve} does that by
+    itself when it has a certificate; behind a proxy it is for this.
 
-    {[
-      Endpoint.pipe [ Force_https.make ~hsts:31536000 () ]
-    ]} *)
+    {[ Paw.endpoint () |> Paw.prepend (Force_https.make ~hsts:31536000 ()) |> Paw.get "/" home ]} *)
 
-(** Build the force-https paw. [status] (default 308 — permanent and method/body preserving,
-    so a redirected POST is not silently turned into a GET) is the redirect status. [hsts],
-    if given, is a [Strict-Transport-Security] max-age (seconds) emitted on already-secure
-    responses (with [includeSubDomains]) so the browser upgrades future requests itself. *)
-val make : ?status:int -> ?hsts:int -> unit -> Pipeline.t
+(** @param status 308 without it, with which a form comes again as a form
+    @param hsts so many seconds the browser does not even try it without https (HSTS). It cannot be taken back before that: begin with a few minutes.
+    @param subdomains whether [hsts] is for all hosts below this one, too, which it is unless you say [false] *)
+val make : ?status:int -> ?hsts:int -> ?subdomains:bool -> unit -> Pipeline.t

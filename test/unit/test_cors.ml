@@ -21,14 +21,19 @@ let%test "preflight → 204 with methods" =
   r.H.status = 204 && hdr_ r "access-control-allow-methods" <> None
 
 let%test "allowlist: disallowed origin gets no CORS headers" =
-  let c = (make ~origins:(These [ "https://ok.com" ]) ()) (Conn.make (req_ ~headers:[ ("origin", "https://evil.com") ] "/x")) in
+  let c = (make ~origins:[ "https://ok.com" ] ()) (Conn.make (req_ ~headers:[ ("origin", "https://evil.com") ] "/x")) in
   hdr_ (finalize_ c) "access-control-allow-origin" = None
 
 let%test "a cache is told of each answer that it is for one origin, or for none" =
-  let varies headers = hdr_ (finalize_ ((make ~origins:(These [ "https://ok.com" ]) ()) (Conn.make (req_ ~headers "/x")))) "vary" = Some "Origin" in
+  let varies headers = hdr_ (finalize_ ((make ~origins:[ "https://ok.com" ] ()) (Conn.make (req_ ~headers "/x")))) "vary" = Some "Origin" in
   varies [] && varies [ ("origin", "https://ok.com") ] && varies [ ("origin", "https://evil.com") ]
 
 let%test "credentials → reflects concrete origin (never *)" =
-  let c = (make ~credentials:true ()) (Conn.make (req_ ~headers:[ ("origin", "https://a.com") ] "/x")) in
+  let c = (make ~origins:[ "a.com" ] ~credentials:true ()) (Conn.make (req_ ~headers:[ ("origin", "https://a.com") ] "/x")) in
   let r = finalize_ c in
   hdr_ r "access-control-allow-origin" = Some "https://a.com" && hdr_ r "access-control-allow-credentials" = Some "true"
+
+let%test "nobody can let every site read with the cookies of a visitor" =
+  match (make ~credentials:true () : Pipeline.t) with _ -> false | exception Invalid_argument _ -> true
+
+let%test "an answer that is the same for all sites is one answer to a cache" = hdr_ (finalize_ (make () (Conn.make (req_ "/x")))) "vary" = None

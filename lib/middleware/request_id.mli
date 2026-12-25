@@ -1,6 +1,5 @@
-(** Request id — tags each request with a unique id (reusing an inbound one for trace
-    propagation), in a typed assign and a response header. Domain-safe: a one-time CSPRNG
-    prefix + an atomic counter, so ids stay unique across worker domains.
+(** Gives each request an id: the log has it, the answer has it, and a visitor can say it when something is wrong. A proxy that has given one already
+    is believed.
 
     {[
       Paw.endpoint ()
@@ -8,9 +7,8 @@
       |> Paw.get "/" (fun c -> Paw.text (Option.value (Request_id.current c) ~default:"none") c)
     ]} *)
 
-(** Build the request-id paw. [header] (default ["x-request-id"]) is both the inbound header
-    consulted for an existing id and the response header the id is echoed in. *)
+(** @param header where it is looked for, and where the answer has it: [x-request-id] *)
 val make : ?header:string -> unit -> Pipeline.t
 
-(** The request id assigned by {!make} on this conn, if any. *)
+(** The one of this request, for a server that is asked on its behalf. *)
 val current : Conn.t -> string option

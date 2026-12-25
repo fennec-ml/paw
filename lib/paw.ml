@@ -49,6 +49,7 @@ let serve ?tls ?acme ?on_error ?(on_listen = tell_where) endpoints =
       | Error (`Port_in_use port) -> refuse (Printf.sprintf "port %d is already in use" port)
       | Error (`Bad_plan why) -> refuse why))
 
+let env = Server.env
 let json_errors = Request_error.as_json
 
 (* reading takes the connection first, and writing takes it last, so that answers are piped *)

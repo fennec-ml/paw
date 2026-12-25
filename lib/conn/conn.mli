@@ -52,7 +52,7 @@ val resp_skeleton : t -> Http.response
 val resp_headers : t -> Headers.t
 
 (** What {!upgrade} was given. *)
-type websocket = { setup : Ws_channel.t -> unit; origins : Host_pattern.t list option; protocols : string list; max_message : int }
+type websocket = { setup : Ws_channel.t -> unit; origins : Origin.rule list option; protocols : string list; max_message : int }
 
 (** The websocket that this request becomes, if a paw has said so. *)
 val websocket : t -> websocket option

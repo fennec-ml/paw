@@ -3,7 +3,7 @@
 (executable
  (name server)
  (modules server)
- (libraries paw))
+ (libraries paw eio))
 
 (test
  (name test_sockets)

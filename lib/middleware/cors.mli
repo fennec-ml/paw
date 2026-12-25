@@ -1,24 +1,17 @@
-(** CORS — Cross-Origin Resource Sharing. A paw that answers preflight ([OPTIONS] +
-    [Access-Control-Request-Method]) with [204] + the negotiated headers, and stamps actual responses
-    with [Access-Control-Allow-Origin] (and, when configured, credentials / exposed headers). A
-    request without an [Origin] header is not a CORS request and passes through untouched.
+(** Lets pages of other sites read what is here (CORS). Without it a browser keeps the answers from them.
 
-    {[
-      Endpoint.pipe
-        [ Cors.make ~origins:(Cors.These [ "https://app.example.com" ]) ~credentials:true () ]
-    ]} *)
+    {[ Paw.endpoint () |> Paw.use (Cors.make ~origins:[ "https://app.example.com" ] ~credentials:true ()) |> Paw.get "/" home ]}
 
-(** Which origins to allow: {!Any}, or an explicit allowlist (reflected back when matched; a
-    non-matching origin gets no CORS headers, so the browser blocks it). *)
-type origin = Any | These of string list
+    It says who may {e read}. Who may change something with the cookies of a visitor is for {!Same_origin}. *)
 
-(** [make ?origins ?methods ?headers ?expose ?credentials ?max_age ()] builds the CORS paw.
-    [origins] defaults to {!Any}; [credentials] forces the concrete origin to be reflected (since
-    ["*"] is illegal with credentials) and adds [Access-Control-Allow-Credentials]; [methods] /
-    [headers] populate the preflight allow-lists; [expose] sets [Access-Control-Expose-Headers];
-    [max_age] (seconds) caches the preflight. *)
+(** @param origins whose pages: ["https://app.example.com"], ["app.example.com"] with any scheme and port, ["*.example.com"], or all without it
+    @param methods what they may do besides reading
+    @param headers which headers they may send
+    @param expose which headers of the answer they may read, besides the usual ones
+    @param credentials with the cookies of the visitor. That is not for all sites: with ["*"] it raises [Invalid_argument].
+    @param max_age so many seconds a browser remembers this *)
 val make :
-  ?origins:origin ->
+  ?origins:string list ->
   ?methods:string list ->
   ?headers:string list ->
   ?expose:string list ->

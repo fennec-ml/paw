@@ -41,7 +41,7 @@ let answer ?origins ?(protocols = []) ~host (req : Http.request) =
   else if not (may_come ~host ~origins req) then
     refuse 403
       (Printf.sprintf "This websocket is not for pages of %s, only for those of %s" (Option.value (Origin.of_request req) ~default:"")
-         (match origins with Some origins -> String.concat ", " (List.map Host_pattern.to_string origins) | None -> host))
+         (match origins with Some origins -> String.concat ", " (List.map Origin.to_string origins) | None -> host))
   else
     match Headers.get_all req.headers "sec-websocket-key" with
     | [ key ] when is_key key ->

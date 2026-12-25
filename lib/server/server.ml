@@ -2,6 +2,13 @@
 
 let main serve = Open_files.allow_enough (); Eio_main.run serve
 
+let of_eio : Eio_unix.Stdenv.base option Atomic.t = Atomic.make None
+
+let env () =
+  match Atomic.get of_eio with
+  | Some env -> env
+  | None -> invalid_arg "Paw.env: no server runs yet, and only that has it. Before Paw.serve there is Eio_main.run"
+
 let dev_urls ?(tls = false) router =
   let entries = Host_router.entries router in
   match Places.of_env ~dev:true ~tls entries with Ok place -> Places.urls ~tls place entries | Error _ -> []
@@ -80,6 +87,7 @@ let plain_door ~dev where plan https =
 
 let run ?(timeout = 30.) ?(request_timeout = 0.) ?(grace = 10.) ?(max_conns = 10_000) ?(max_body = 8 * 1024 * 1024) ?(held = []) ?proxied ?parallelism ?dev ?https
     ?(on_error = Request_error.as_text) ?on_access ?(on_listen = fun (_ : Places.listening) -> ()) ~env router =
+  Atomic.set of_eio (Some env);
   let dev = match dev with Some dev -> dev | None -> Setting.is_dev () in
   Secret.check (); (* one that is missing ends the server here, and not the first request that needs it *)
   let proxied = match proxied with Some it -> Ok it | None -> Result.map (Option.value ~default:false) (Setting.switch (Setting.name "PROXY_PROTOCOL")) in

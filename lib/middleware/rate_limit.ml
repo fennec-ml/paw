@@ -1,72 +1,47 @@
-(* Token-bucket rate limiting. Each client key holds up to [capacity] tokens, refilled at
-   [per_second] tokens/sec; each request spends one. Empty bucket → 429 + Retry-After. The bucket
-   table is guarded by a mutex so it is correct across the server's worker domains. *)
+(* Each client has a bucket of tokens, which fills up as time goes on, and each request takes one. *)
 
 type bucket = { mutable tokens : float; mutable last : float }
 
-(* best-effort client identity: the socket peer IP, else the first X-Forwarded-For hop, else a
-   single shared "anon" bucket — so a misconfigured proxy fails CLOSED (one shared limit) not open *)
-let default_key c =
-  match Conn.remote_ip c with
-  | Some ip -> Ip.counts_as ip
-  | None -> (
-    match Conn.req_header c "x-forwarded-for" with
-    | Some f -> ( match String.split_on_char ',' f with x :: _ when String.trim x <> "" -> String.trim x | _ -> "anon")
-    | None -> "anon")
+(* The buckets lie in several tables, each with a lock of its own, so that the cores seldom wait for each other. *)
+type table = { lock : Mutex.t; buckets : (string, bucket) Hashtbl.t; mutable swept : float }
 
-(* how often the per-request path may run the O(n) GC sweep (seconds) *)
-let sweep_interval = 60.0
+let tables = 64
 
-(* Drop every FULLY-RECOVERED bucket: one whose tokens would have refilled to [cap] by [now] carries
-   zero rate debt, so a later request recreates an identical full bucket — eviction is
-   behavior-preserving. This is what keeps the table from growing one entry per distinct client key
-   forever (a real leak / spoofed-[X-Forwarded-For] DoS vector on a long-running server). *)
-let sweep_dead ~cap ~per_second ~now table =
-  let dead =
-    Hashtbl.fold
-      (fun bk b acc -> if b.tokens +. (Float.max 0. (now -. b.last) *. per_second) >= cap then bk :: acc else acc)
-      table []
-  in
-  List.iter (Hashtbl.remove table) dead
+(* A server without a proxy that listens at a file knows no address, and all are one then. What a client says of itself counts for nothing. *)
+let by_address c = match Conn.remote_ip c with Some ip -> Ip.counts_as ip | None -> ""
 
-(* the stock denial: plain text + Retry-After. An API overrides [~deny] to answer in its own
-   error envelope (the header discipline is the caller's then — keep Retry-After). *)
-let default_deny retry_after c = Conn.text ~status:429 ~headers:[ ("Retry-After", string_of_int retry_after) ] c "Too Many Requests"
+let refilled ~capacity ~per_second ~now bucket = Float.min capacity (bucket.tokens +. (Float.max 0. (now -. bucket.last) *. per_second))
 
-let make ?(key = default_key) ?(capacity = 100) ?(per_second = 10.0) ?(now = Unix.gettimeofday) ?(deny = default_deny) () : Pipeline.t =
-  let table : (string, bucket) Hashtbl.t = Hashtbl.create 256 in
-  let mu = Mutex.create () in
-  let cap = float_of_int capacity in
-  let last_sweep = ref neg_infinity in
-  fun c ->
-    let k = key c in
-    let t = now () in
-    let allowed, retry_after =
-      Mutex.lock mu;
-      Fun.protect
-        ~finally:(fun () -> Mutex.unlock mu)
-        (fun () ->
-          (* gated GC: at most once per [sweep_interval], keeping the request path amortized O(1).
-             Only meaningful when buckets refill ([per_second] > 0); a no-refill limiter holds at
-             most one bucket per key by design and the fixed-clock tests stay deterministic. *)
-          if per_second > 0. && t -. !last_sweep >= sweep_interval then begin
-            last_sweep := t;
-            sweep_dead ~cap ~per_second ~now:t table
-          end;
-          let b =
-            match Hashtbl.find_opt table k with
-            | Some b -> b
-            | None ->
-              let b = { tokens = cap; last = t } in
-              Hashtbl.replace table k b;
-              b
-          in
-          (* refill by elapsed time (never negative if the clock jumps back), capped at capacity *)
-          b.tokens <- Float.min cap (b.tokens +. (Float.max 0. (t -. b.last) *. per_second));
-          b.last <- t;
-          if b.tokens >= 1.0 then (b.tokens <- b.tokens -. 1.0; (true, 0))
-          else
-            let secs = if per_second > 0. then (1.0 -. b.tokens) /. per_second else 1.0 in
-            (false, max 1 (int_of_float (Float.ceil secs))))
+(* A full bucket is as good as none, so those are thrown away now and then: there could be one for every address in the world. *)
+let sweep_interval = 60.
+
+let sweep ~capacity ~per_second ~now table =
+  if per_second > 0. && now -. table.swept >= sweep_interval then begin
+    table.swept <- now;
+    Hashtbl.filter_map_inplace (fun _ bucket -> if refilled ~capacity ~per_second ~now bucket >= capacity then None else Some bucket) table.buckets
+  end
+
+let refuse seconds c = Conn.text ~status:429 ~headers:[ ("Retry-After", string_of_int seconds) ] c "Too Many Requests"
+
+let make ?(key = by_address) ?(capacity = 100) ?(per_second = 10.) ?(now = Unix.gettimeofday) ?(deny = refuse) () : Pipeline.t =
+  let all = Array.init tables (fun _ -> { lock = Mutex.create (); buckets = Hashtbl.create 16; swept = neg_infinity }) in
+  let capacity = float_of_int capacity in
+  (* [None] if there was a token, or else in how many seconds there is one *)
+  let take key =
+    let table = all.(Hashtbl.hash key mod tables) and now = now () in
+    Mutex.protect table.lock @@ fun () ->
+    sweep ~capacity ~per_second ~now table;
+    let bucket =
+      match Hashtbl.find_opt table.buckets key with
+      | Some bucket -> bucket
+      | None ->
+        let bucket = { tokens = capacity; last = now } in
+        Hashtbl.replace table.buckets key bucket;
+        bucket
     in
-    if allowed then c else deny retry_after c
+    bucket.tokens <- refilled ~capacity ~per_second ~now bucket;
+    bucket.last <- now;
+    if bucket.tokens >= 1. then (bucket.tokens <- bucket.tokens -. 1.; None)
+    else Some (if per_second > 0. then max 1 (int_of_float (Float.ceil ((1. -. bucket.tokens) /. per_second))) else 1)
+  in
+  fun c -> match take (key c) with None -> c | Some seconds -> deny seconds c

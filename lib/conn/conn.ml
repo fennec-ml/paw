@@ -39,7 +39,7 @@ type stream =
   | File of string * string                          (* path, content-type *)
   | Chunked of string * ((string -> unit) -> unit)   (* content-type, producer fed an [emit] *)
 
-type websocket = { setup : Ws_channel.t -> unit; origins : Host_pattern.t list option; protocols : string list; max_message : int }
+type websocket = { setup : Ws_channel.t -> unit; origins : Origin.rule list option; protocols : string list; max_message : int }
 
 type t = {
   req : H.request;
@@ -463,7 +463,7 @@ let send_chunked (c : t) ?(content_type = "application/octet-stream")
 
 (* answer by upgrading to a websocket; [setup] receives the live channel *)
 let upgrade (c : t) ?origins ?(protocols = []) ?(max_message = Ws.max_message_size) setup : t =
-  c.upgrade <- Some { setup; origins = Option.map (List.map Origin.pattern) origins; protocols; max_message };
+  c.upgrade <- Some { setup; origins = Option.map (List.map Origin.rule) origins; protocols; max_message };
   c.state <- Upgraded;
   c
 

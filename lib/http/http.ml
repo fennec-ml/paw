@@ -116,3 +116,32 @@ let split_target (target : string) : string option * string * string =
     let host = match String.rindex_opt host '@' with Some i -> String.sub host (i + 1) (String.length host - i - 1) | None -> host in
     let path, query = split until in
     (Some host, path, query)
+
+(* [text] with what [code] has in place of a letter. Most texts have nothing to replace, and are given back as they are. *)
+let escape code text =
+  let rec first i = if i = String.length text then i else match code text.[i] with None -> first (i + 1) | Some _ -> i in
+  let from = first 0 in
+  if from = String.length text then text
+  else begin
+    let b = Buffer.create (String.length text + 16) in
+    Buffer.add_substring b text 0 from;
+    for i = from to String.length text - 1 do
+      match code text.[i] with None -> Buffer.add_char b text.[i] | Some instead -> Buffer.add_string b instead
+    done;
+    Buffer.contents b
+  end
+
+let escape_html = escape (function '&' -> Some "&amp;" | '<' -> Some "&lt;" | '>' -> Some "&gt;" | '"' -> Some "&quot;" | '\'' -> Some "&#39;" | _ -> None)
+
+let escape_json text =
+  let code = function
+    | '"' -> Some {|\"|}
+    | '\\' -> Some {|\\|}
+    | '\n' -> Some {|\n|}
+    | '\r' -> Some {|\r|}
+    | '\t' -> Some {|\t|}
+    | c when c < ' ' || c = '\127' -> Some (Printf.sprintf {|\u%04x|} (Char.code c))
+    | _ -> None
+  in
+  (* bytes that are no text would make it no JSON *)
+  escape code (utf_8 text)

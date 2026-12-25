@@ -1,0 +1,17 @@
+(* HTTPS, with a certificate that comes by itself, or with one that you have: https.exe [CERTIFICATE KEY]
+
+   Both names have to lead to this machine, at the ports 80 and 443. In development nothing is ordered, and this is plain HTTP. To see there
+   what only happens with https, run it with PAW_DEV_TLS=1: it makes a certificate for localhost, which a browser warns of. *)
+
+let app =
+  Paw.endpoint ~hosts:[ "example.com"; "www.example.com" ] ()
+  |> Paw.use (Paw.Force_https.make ~hsts:31536000 ())
+  |> Paw.get "/" (fun c -> Paw.text ("This is " ^ Paw.Conn.scheme c) c)
+
+let () =
+  match Sys.argv with
+  | [| _; cert; key |] -> Paw.serve ~tls:(Paw.Tls_termination.of_files ~cert ~key) [ app ]
+  | _ ->
+    (* certificates have to outlive the server: in a container this folder is a volume *)
+    let store = Paw.Cert_store.file ~dir:"/var/lib/example/acme" in
+    Paw.serve ~acme:(Paw.Acme.auto ~email:"ops@example.com" ~store ()) [ app ]
