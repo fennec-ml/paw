@@ -9,7 +9,7 @@ let lower_ext (path : string) : string =
   | e -> String.lowercase_ascii (String.sub e 1 (String.length e - 1))
 
 (* extension (no dot) -> content-type. charset added for text types. *)
-let table =
+let types =
   [ (* text / markup *)
     ("html", "text/html; charset=utf-8");
     ("htm", "text/html; charset=utf-8");
@@ -24,6 +24,14 @@ let table =
     ("md", "text/markdown; charset=utf-8");
     ("csv", "text/csv; charset=utf-8");
     ("svg", "image/svg+xml");
+    ("jsonl", "application/x-ndjson");
+    ("ndjson", "application/x-ndjson");
+    ("yaml", "application/yaml");
+    ("yml", "application/yaml");
+    ("rss", "application/rss+xml; charset=utf-8");
+    ("atom", "application/atom+xml; charset=utf-8");
+    ("ics", "text/calendar; charset=utf-8");
+    ("vcf", "text/vcard; charset=utf-8");
     ("webmanifest", "application/manifest+json; charset=utf-8");
     ("wasm", "application/wasm");
     (* images *)
@@ -34,6 +42,10 @@ let table =
     ("webp", "image/webp");
     ("avif", "image/avif");
     ("ico", "image/x-icon");
+    ("jxl", "image/jxl");
+    ("heic", "image/heic");
+    ("tif", "image/tiff");
+    ("tiff", "image/tiff");
     ("bmp", "image/bmp");
     (* fonts *)
     ("woff", "font/woff");
@@ -47,33 +59,53 @@ let table =
     ("ogg", "audio/ogg");
     ("mp3", "audio/mpeg");
     ("wav", "audio/wav");
+    ("m4a", "audio/mp4");
+    ("aac", "audio/aac");
+    ("flac", "audio/flac");
+    ("opus", "audio/ogg");
+    ("mov", "video/quicktime");
+    ("m4v", "video/mp4");
+    ("ogv", "video/ogg");
+    ("mkv", "video/x-matroska");
+    ("m3u8", "application/vnd.apple.mpegurl");
+    ("ts", "video/mp2t");
+    ("vtt", "text/vtt; charset=utf-8");
     (* misc *)
     ("pdf", "application/pdf");
     ("zip", "application/zip");
-    ("gz", "application/gzip") ]
+    ("gz", "application/gzip");
+    ("tar", "application/x-tar");
+    ("7z", "application/x-7z-compressed");
+    ("epub", "application/epub+zip");
+    ("rtf", "application/rtf");
+    ("doc", "application/msword");
+    ("xls", "application/vnd.ms-excel");
+    ("ppt", "application/vnd.ms-powerpoint");
+    ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    ("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    ("pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    ("odt", "application/vnd.oasis.opendocument.text");
+    ("ods", "application/vnd.oasis.opendocument.spreadsheet") ]
+
+(* never written to again, so all domains can read it *)
+let table = Hashtbl.of_seq (List.to_seq types)
 
 let of_path (path : string) : string =
-  match List.assoc_opt (lower_ext path) table with
+  match Hashtbl.find_opt table (lower_ext path) with
   | Some ct -> ct
   | None -> "application/octet-stream"
 
-(* Is this content-type worth compressing? text/*, application/json|xml|wasm|
-   manifest, image/svg+xml, application/javascript — but NOT already-compressed
-   media, fonts (woff2 is brotli'd), or octet-stream. *)
-let compressible (content_type : string) : bool =
-  let ct =
-    match String.index_opt content_type ';' with
-    | Some i -> String.sub content_type 0 i
-    | None -> content_type
+let beginnings = [ "text/" ]
+let endings = [ "+json"; "+xml"; "/json"; "/xml"; "/javascript"; "/x-javascript"; "/x-ndjson"; "/yaml"; "/vnd.apple.mpegurl"; "/rtf"; "/x-tar"; "/wasm"; "/ttf"; "/otf"; "/bmp" ]
+
+(* Texts and what is like them. Pictures, films and woff2 are compressed already. *)
+let compressible content_type =
+  let until = match String.index_opt content_type ';' with Some i -> i | None -> String.length content_type in
+  let rec trim i = if i > 0 && content_type.[i - 1] = ' ' then trim (i - 1) else i in
+  let until = trim until in
+  let has part at =
+    let n = String.length part in
+    let rec same i = i = n || (Char.lowercase_ascii content_type.[at + i] = part.[i] && same (i + 1)) in
+    at >= 0 && at + n <= until && same 0
   in
-  let ct = String.trim (String.lowercase_ascii ct) in
-  let starts p = String.length ct >= String.length p && String.sub ct 0 (String.length p) = p in
-  starts "text/"
-  || List.mem ct
-       [ "application/json";
-         "application/xml";
-         "application/javascript";
-         "application/manifest+json";
-         "application/wasm";
-         "image/svg+xml";
-         "application/x-javascript" ]
+  List.exists (fun part -> has part 0) beginnings || List.exists (fun part -> has part (until - String.length part)) endings

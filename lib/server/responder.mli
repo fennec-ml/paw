@@ -1,15 +1,18 @@
-(** Response finalization applied to every response (dynamic and static), automatically:
-    content-encoding negotiation — responses are compressed (gzip/deflate, [Vary], compressible +
-    min-size only) when the client accepts it, nothing to configure — strong ETag + conditional 304 (which keeps the cookies of the
-    answer), [Date], correct [Content-Length], HEAD and 204 → empty body, and an error status left without a body (a guard's status-only refusal that no
-    {!Status_pages} branded) gets ["<code> <reason>"] text.
+(** What every answer that is in memory goes through before it is sent. Nothing of it has to be asked for.
 
-    {[
-      let response = Responder.finalize ~now:(Unix.time ()) ~req response
-    ]} *)
+    - It is compressed for a client that can read that, if it is a text of a kilobyte or more.
+    - A page that has not changed is a 304, which has no body and keeps its cookies: by its [ETag], or by its [Last-Modified]. One
+      without an [ETag] gets one, unless nobody may keep it.
+    - [Date], [Content-Length] and [Vary] are there. HEAD, 204 and 304 have no body.
+    - An error without words says what it is: ["404 Not Found"].
 
-(** Re-exports {!Http} for use in the responder's type signatures. *)
-module H = Http
+    {[ let resp = Responder.finalize ~now:(Unix.time ()) ~req (Http.html page) ]} *)
 
-(** Finalize [resp] for [req]. [now] is epoch seconds (for [Date] / conditional). *)
-val finalize : ?now:float -> req:H.request -> H.response -> H.response
+(** @param now for [Date], in seconds since 1970 *)
+val finalize : ?now:float -> req:Http.request -> Http.response -> Http.response
+
+(** How something of this type is to be compressed for this client, however long it is. *)
+val encoding : req:Http.request -> status:int -> content_type:string -> Headers.t -> Http_semantics.encoding
+
+(** From here on compressing is worth it, in bytes. *)
+val worthwhile : int

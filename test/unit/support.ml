@@ -9,8 +9,8 @@ let with_env vars test =
 
 (* the browser's side of a compressed websocket, which keeps what came before *)
 let inflater () =
-  let t = Zlib.create_inflate ~window_bits:(-15) () in
-  fun payload -> Deflate.run t (payload ^ Deflate.tail) Zlib.No_flush
+  let t = Flate.stream (Zlib.create_inflate ~window_bits:(-15) ()) in
+  fun payload -> Flate.run t (payload ^ Deflate.tail) No_flush
 
 let contains hay needle =
   let n = String.length needle in

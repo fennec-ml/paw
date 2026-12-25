@@ -29,13 +29,13 @@ let get (h : t) (name : string) : string option =
 let get_all (h : t) (name : string) : string list =
   List.filter_map (fun (k, v) -> if ci_equal k name then Some v else None) h
 
-let mem (h : t) (name : string) : bool = get h name <> None
+let rec mem (h : t) (name : string) : bool = match h with [] -> false | (k, _) :: rest -> ci_equal k name || mem rest name
 
 (* remove every binding for [name] *)
 let delete (h : t) (name : string) : t = List.filter (fun (k, _) -> not (ci_equal k name)) h
 
 (* set [name] to a single [value], replacing any existing binding(s) *)
-let put (h : t) (name : string) (value : string) : t = (name, value) :: delete h name
+let put (h : t) (name : string) (value : string) : t = (name, value) :: (if mem h name then delete h name else h)
 
 (* append a binding, keeping any existing one (for repeatable fields) *)
 let add (h : t) (name : string) (value : string) : t = h @ [ (name, value) ]

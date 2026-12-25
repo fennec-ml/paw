@@ -1,46 +1,33 @@
-(** Static file serving for a web root — disk (dev) or an embedded byte map
-    (prod). Path-traversal-safe, with MIME, strong ETag + conditional 304, Range
-    (206/416), Cache-Control, and a symlink-escape (realpath) guard for disk mode.
+(** Files of a folder, or of the program itself.
 
-    Drop {!make} into an endpoint pipeline; it answers asset requests and declines
-    the rest (so pages / 404 follow). The app-facing wrapper is [Paw.Static.make]:
     {[
-      let pipeline = [ Static.make (Embedded ("webroot", Assets.lookup)) ]
+      Paw.endpoint ()
+      |> Paw.use (Static.make (Dir "public"))
+      |> Paw.get "/" home
     ]}
-    which picks {!Dir} in dev and {!Embedded} in prod for you. Direct use:
-    {[
-      let paw = Static.make (Static.Dir "public") in
-      let prod = Static.make (Static.Embedded ("webroot", Assets.lookup))
-    ]} *)
 
-(** Re-exports {!Http} for use in the static handler's type signatures. *)
-module H = Http
+    [/img/fox.svg] is [public/img/fox.svg], and [/] is [public/index.html]. What is no file there goes on to the next paw.
 
-(** A web root.
-    - [Dir path]: read from disk; results cached by mtime+size; symlinks that
-      resolve outside [path] are refused, and a name has to be written as on the disk, also where
-      the system would find it in other letters.
-    - [Embedded (name, lookup)]: a path → bytes function baked into the binary. [name]
-      identifies the bundle so distinct embedded sources don't share cache entries.
+    A client that has a file already gets a 304, and one that wants a part of it (a video, a download that goes on) gets that part.
+    A text is compressed once and kept so. If there is a [fox.svg.br] or [fox.svg.gz] beside [fox.svg], and it is not the older one,
+    that is sent to who can read it.
 
-    Served files are cached (bytes + a precomputed strong ETag) so the read/hash happens
-    once; the cache is domain-safe and LRU-bounded by total body bytes. *)
-type source = Dir of string | Embedded of string * (string -> string option)
+    No request leads out of the folder: not with [..], not through a link, and not with an escaped slash. Nobody gets a file whose name
+    begins with a dot, such as [.env], except below [/.well-known]. A name has to be written as on the disk, also where the system would
+    find it in other letters. *)
 
-(** The file below a web root that a path asks for, ["index.html"] for ["/"]: the names in it are read, so ["/a%20fox.svg"]
-    is ["a fox.svg"]. [None] if no file can be named so: a slash, a NUL or another control byte behind an escape. *)
+type source =
+  | Dir of string  (** a folder. A file that changes there is sent as it is now. *)
+  | Embedded of string * (string -> string option)
+      (** What the program has in itself: a name for it, and what is there for ["img/fox.svg"]. It does not change. *)
+
+(** Answers GET and HEAD for the files of [source].
+    @param cache_control for all of them. Without it a page is asked for each time ([no-cache]), and all else is good for an hour.
+    @param site also finds pages without their ending, as sites that are made of files have them: [/docs] is [docs.html] or
+    [docs/index.html] (default: no)
+    @param cache so many bytes are kept in memory, 64 MB without it. A file of more than a megabyte is read whenever it is sent. *)
+val make : ?cache_control:string -> ?site:bool -> ?cache:int -> source -> Pipeline.t
+
+(** The file that a path asks for, ["index.html"] for ["/"]: the names in it are read, so ["/a%20fox.svg"] is ["a fox.svg"]. [None]
+    if no file can be named so. *)
 val key : string -> string option
-
-(** Build a response for [req] against [src]. [None] means "no such asset" (caller falls
-    through to pages / 404). Without [cache_control] the
-    default is content-aware — HTML revalidates ([no-cache], cheap via ETag/304, so deploys
-    are seen at once) while other assets get [public, max-age=3600]; an explicit
-    [cache_control] applies to every type. *)
-val respond : ?cache_control:string -> source -> H.request -> H.response option
-
-(** A request → optional-response function (the raw form, wrapped by {!make}). *)
-val handler : ?cache_control:string -> source -> H.request -> H.response option
-
-(** The static paw for a web root: answers when the path matches an asset, else declines
-    (so pages / 404 follow). Drop it into an endpoint pipeline. *)
-val make : ?cache_control:string -> source -> Pipeline.t

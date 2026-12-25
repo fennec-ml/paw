@@ -95,8 +95,8 @@ let serve ~sw ~clock ~came ?(ping_every = 30.) ~compressed ~failed (r : Eio.Buf_
      corrupt one fails the connection (RFC 7692 §8: 1007) and does not reach the app as raw bytes. Nor does a text that is no
      UTF-8 (RFC 6455 §8.1): sent on to others, it would end their connections. *)
   let rec deliver kind ~rsv1 payload =
-    match if rsv1 then Deflate.decompress ~limit:Ws.max_message_size payload else payload with
-    | exception Deflate.Too_large -> `Close 1009
+    match if rsv1 then Deflate.decompress ~at_most:Ws.max_message_size payload else payload with
+    | exception Flate.Too_large -> `Close 1009
     | exception Failure _ -> `Close 1007
     | text when kind = Ws.Text && not (String.is_valid_utf_8 text) -> `Close 1007
     | text -> (

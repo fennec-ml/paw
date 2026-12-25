@@ -1,13 +1,29 @@
-(** gzip + zlib-wrapped deflate for HTTP [Content-Encoding], on real zlib.
-    One-shot whole-string compression.
+(** Compressed bodies, for [Content-Encoding].
 
-    {[
-      let encoded = Gzip.gzip body in
-      (* serve with header ("Content-Encoding", "gzip") *)
-    ]} *)
+    {[ let () = assert (Gzip.gunzip (Gzip.gzip "hare hare hare") = "hare hare hare") ]} *)
 
-(** gzip-encode (RFC 1952 container) — for [Content-Encoding: gzip]. *)
-val gzip : ?level:int -> string -> string
+(** As fast as is sensible for a page that is made for one request. *)
+val gzip : string -> string
 
-(** zlib-wrapped deflate — for [Content-Encoding: deflate]. *)
-val deflate : ?level:int -> string -> string
+(** The same for [deflate], which hardly anybody asks for. *)
+val deflate : string -> string
+
+(** As small as it gets, for what is sent many times. *)
+val smallest : string -> string
+
+(** Back again, for either of the two. Raises [Failure] for something else.
+    @param at_most raises {!Flate.Too_large} for more than that *)
+val gunzip : ?at_most:int -> string -> string
+
+(** {1 While it is made} *)
+
+type stream
+
+(** A gzip of several pieces. *)
+val stream : unit -> stream
+
+(** The next one. The client can read all of it at once, before anything follows. *)
+val piece : stream -> string -> string
+
+(** What ends it. *)
+val ending : stream -> string

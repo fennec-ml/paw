@@ -1,41 +1,27 @@
-(* gzip + raw-deflate compression on real zlib, for HTTP Content-Encoding. The
-   gzip container is window_bits=31 (16 + 15); raw deflate for Content-Encoding:
-   deflate is window_bits=15 with a zlib header (what browsers actually accept for
-   "deflate"). One-shot whole-string compression with Finish. *)
+(* What is compressed for HTTP. *)
 
-let run (t : 'a Zlib.t) (input : string) : string =
-  let n = String.length input in
-  let inbuf = Bigarray.Array1.create Bigarray.Char Bigarray.C_layout (max 1 n) in
-  if n > 0 then Bigstringaf.blit_from_string input ~src_off:0 inbuf ~dst_off:0 ~len:n;
-  t.Zlib.in_buf <- inbuf;
-  t.Zlib.in_ofs <- 0;
-  t.Zlib.in_len <- n;
-  let cap = 0x4000 in
-  let out = Bigarray.Array1.create Bigarray.Char Bigarray.C_layout cap in
-  let buf = Buffer.create (max 64 (n / 2)) in
-  let rec loop () =
-    t.Zlib.out_buf <- out;
-    t.Zlib.out_ofs <- 0;
-    t.Zlib.out_len <- cap;
-    let st = Zlib.flate t Zlib.Finish in
-    if t.Zlib.out_ofs > 0 then
-      Buffer.add_string buf (Bigstringaf.substring out ~off:0 ~len:t.Zlib.out_ofs);
-    match st with
-    | Zlib.Stream_end -> Buffer.contents buf
-    | Zlib.Ok -> loop ()
-    | Zlib.Buf_error -> Buffer.contents buf
-    | Zlib.Need_dict -> failwith "zlib: need dict"
-    | Zlib.Data_error m -> failwith ("zlib: " ^ m)
-  in
-  loop ()
+(* Level 6, which zlib has by itself, takes twice as long for a page and makes it an eighth smaller. *)
+let quickly = 3
+let window = 15
+let as_gzip = 16
 
-(* gzip-encode (RFC 1952 container) — for Content-Encoding: gzip *)
-let gzip ?(level = 6) (s : string) : string =
-  let t = Zlib.create_deflate ~level ~window_bits:31 () in
-  run t s
+let gzips = Flate.keep (fun () -> Zlib.create_deflate ~level:quickly ~window_bits:(window + as_gzip) ())
+let deflates = Flate.keep (fun () -> Zlib.create_deflate ~level:quickly ~window_bits:window ())
+let inflates = Flate.keep (fun () -> Zlib.create_inflate ~window_bits:(window + 32 (* either *)) ())
+let anew kept text = Flate.using kept (fun stream -> Flate.reset stream; Flate.run stream text Finish)
+let gzip text = anew gzips text
+let deflate text = anew deflates text
+let smallest text = Flate.run (Flate.stream (Zlib.create_deflate ~level:9 ~window_bits:(window + as_gzip) ())) text Finish
 
-(* zlib-wrapped deflate — for Content-Encoding: deflate (browsers accept the
-   zlib-wrapped form; window_bits=15) *)
-let deflate ?(level = 6) (s : string) : string =
-  let t = Zlib.create_deflate ~level ~window_bits:15 () in
-  run t s
+let gunzip ?at_most text =
+  Flate.using inflates (fun stream ->
+      Flate.reset stream;
+      let result = Flate.run ?at_most stream text No_flush in
+      if Flate.is_over stream then result else failwith "zlib: it does not end where it should")
+
+(* Many of these can be open at once, so each is content with an eighth of the memory. *)
+type stream = Zlib.deflate Flate.stream
+
+let stream () = Flate.stream ~input:1024 ~output:4096 (Zlib.create_deflate ~level:quickly ~window_bits:(12 + as_gzip) ~memory:5 ())
+let piece stream text = Flate.run stream text Sync_flush
+let ending stream = Flate.run stream "" Finish

@@ -1,107 +1,78 @@
-(* Response finalization — the airtight HTTP layer applied to EVERY response
-   (dynamic SSR and static alike):
-
-     - content negotiation: gzip/deflate per Accept-Encoding (+ Vary), only for
-       compressible types and bodies past a min size
-     - conditional requests: strong ETag (content hash) + If-None-Match -> 304;
-       Last-Modified + If-Modified-Since -> 304
-     - HEAD: same headers, empty body
-     - always-correct Content-Length, Date
-
-   Pure-ish: the only effect is gzip (CPU). Range handling for static files lives
-   in [Static] because it needs the file length up front; this module handles the
-   whole-body path. *)
+(* What every answer that is in memory goes through before it is sent. *)
 
 module H = Http
 module Sem = Http_semantics
-module Date = Http_date
-(* don't bother compressing tiny bodies — the gzip header overhead dominates and
-   many proxies skip below ~1KB too *)
-let min_compress_size = 1024
 
-let header_ci headers k = Sem.header headers k
+(* the head of gzip alone would eat up what a smaller one saves, and it has room in one packet anyway *)
+let worthwhile = 1024
 
-let content_type_of (resp : H.response) : string =
-  match header_ci resp.H.headers "content-type" with
-  | Some ct -> ct
-  | None -> "application/octet-stream"
+(* One that is the same for the same bytes, and hardly ever for others. It is no protection against somebody who looks for two that have
+   the same: that would only make their own page look unchanged to themselves. Eight bytes at a time. *)
+let body_etag body =
+  let prime = 0x100000001b3 and n = String.length body in
+  let mix h word = (h lxor word) * prime in
+  let rec words h i =
+    if i + 8 > n then rest h i
+    else
+      let word = String.get_int64_ne body i in
+      let h = mix h (Int64.to_int word) in
+      words (h lxor (h lsr 32) lxor Int64.to_int (Int64.shift_right_logical word 63)) (i + 8)
+  and rest h i = if i = n then h else rest (mix h (Char.code (String.unsafe_get body i))) (i + 1) in
+  let h = mix (words 0x1000000000000077 0) n in
+  Printf.sprintf "W/\"%x\"" ((h lxor (h lsr 31)) land max_int)
 
-(* A content ETag for the body. An ETag is a CACHE validator, not a security primitive, so a 128-bit
-   crypto digest (MD5) is wasteful: a fast non-cryptographic 63-bit hash (FNV-1a-style, native-int, no
-   boxing) is plenty — a collision only ever costs a missed 304, never wrong content. Still a STRONG
-   validator (a deterministic function of the exact bytes), quoted per RFC 9110. Allocates only the
-   result. *)
-let body_etag (body : string) : string =
-  let h = ref 0x1000000000000077 (* odd 63-bit seed *) in
-  for i = 0 to String.length body - 1 do
-    h := (!h lxor Char.code (String.unsafe_get body i)) * 0x100000001b3 (* FNV-1a prime *)
-  done;
-  Printf.sprintf "\"%x\"" (!h land max_int)
-
-(* replace any existing (case-insensitive), then prepend — via {!Headers.put}, whose compare is
-   allocation-free (no per-element lowercased copy), since finalize calls this several times/response *)
-let set_header headers k v = Headers.put headers k v
-
-let has_header headers k = Sem.header headers k <> None
-
-(* A paw may have said already what an answer depends on, as CORS does with the origin. *)
+(* a paw may have said already what an answer depends on, as CORS does with the origin *)
 let varies_by_encoding headers =
   match Headers.get_all headers "vary" with
-  | [] -> set_header headers "Vary" "Accept-Encoding"
-  | several -> set_header headers "Vary" (String.concat ", " (several @ [ "Accept-Encoding" ]))
+  | [] -> ("Vary", "Accept-Encoding") :: headers
+  | several when List.exists (fun v -> v = "*" || Headers.has_token [ ("vary", v) ] "vary" "accept-encoding") several -> headers
+  | several -> Headers.put headers "Vary" (String.concat ", " (several @ [ "Accept-Encoding" ]))
 
 (* What says something of the body goes with it. All else stays: a cookie, what CORS says, the id of the request. *)
 let without_body ~status headers =
   let of_the_body (k, _) = List.exists (Headers.ci_equal k) [ "content-type"; "content-length"; "content-encoding"; "content-range" ] in
   { H.status; headers = List.filter (fun header -> not (of_the_body header)) headers; body = "" }
 
-(* Apply compression + validators + conditional handling to a response, given the
-   request that produced it. [now] is epoch seconds for the Date header. *)
-(* an error status nothing gave a body (a guard's refusal is status-only, so the app's {!Status_pages}
-   can brand it) still says what it is: ["<code> <reason>"] as text *)
-let default_error_body (resp : H.response) : H.response =
-  if resp.H.status >= 400 && resp.H.body = "" then
+(* A paw that refuses says only the status, so that the app can make a page of it. If nobody has, it is said in words. *)
+let in_words (resp : H.response) =
+  if resp.status >= 400 && resp.body = "" then
     { resp with
-      H.body = Printf.sprintf "%d %s" resp.H.status (H.reason_phrase resp.H.status);
-      headers = set_header resp.H.headers "Content-Type" "text/plain; charset=utf-8" }
+      body = Printf.sprintf "%d %s" resp.status (H.reason_phrase resp.status);
+      headers = Headers.put resp.headers "Content-Type" "text/plain; charset=utf-8" }
   else resp
 
-let finalize ?(now = 0.0) ~(req : H.request) (resp : H.response) : H.response =
-  let resp = default_error_body resp in
-  let is_head = req.H.meth = H.HEAD in
-  (* how large it is worth to be sent compressed is seen below; that the answer varies a cache has to know of each size *)
-  let compressible = Mime.compressible (content_type_of resp) in
+let encoding ~(req : H.request) ~status ~content_type headers =
+  if status = 206 || (not (Mime.compressible content_type)) || Headers.mem headers "content-encoding" || Headers.has_token headers "cache-control" "no-transform" then
+    Sem.Identity
+  else Sem.negotiate_encoding ~accept:(Headers.get req.headers "accept-encoding") ()
 
-  (* 1. ETag (only if the handler didn't set one) *)
-  let etag =
-    match header_ci resp.H.headers "etag" with Some e -> e | None -> body_etag resp.H.body
-  in
-  let headers = if has_header resp.H.headers "etag" then resp.H.headers else set_header resp.H.headers "ETag" etag in
-  let headers = set_header headers "Date" (Date.format_cached now) in
-  let headers = if compressible then varies_by_encoding headers else headers in
-
-  (* 2. conditional GET/HEAD: If-None-Match (preferred) or If-Modified-Since. Only for what would be sent otherwise: a page that is
-     not there stays a 404 *)
-  let not_modified =
-    Sem.if_none_match_satisfied ~etag req.H.headers
-    || ((not (has_header req.H.headers "if-none-match"))
-       && Sem.if_modified_since_satisfied ~mtime:now req.H.headers)
-  in
-  if (req.H.meth = H.GET || is_head) && resp.H.status / 100 = 2 && not_modified then without_body ~status:304 headers
-  else if not (H.has_body resp.H.status) then without_body ~status:resp.H.status headers
+let finalize ?(now = 0.) ~(req : H.request) resp =
+  let { H.status; headers; body } = in_words resp in
+  let headers = Headers.put headers "Date" (Http_date.format_cached now) in
+  if not (H.has_body status) then without_body ~status headers
   else begin
-    (* 3. compression — negotiate the Accept-Encoding ONLY when the body is a compressible type, large
-       enough to be worth it, and not already encoded; otherwise skip the parse entirely. *)
-    let body, headers =
-      if compressible && String.length resp.H.body >= min_compress_size && not (has_header resp.H.headers "content-encoding") then
-        match Sem.negotiate_encoding ~accept:(header_ci req.H.headers "accept-encoding") () with
-        | Sem.Gzip -> (Gzip.gzip resp.H.body, set_header headers "Content-Encoding" "gzip")
-        | Sem.Deflate -> (Gzip.deflate resp.H.body, set_header headers "Content-Encoding" "deflate")
-        | Sem.Identity -> (resp.H.body, headers)
-      else (resp.H.body, headers)
+    let content_type = Option.value (Headers.get headers "content-type") ~default:"application/octet-stream" in
+    let encoding = if String.length body < worthwhile then Sem.Identity else encoding ~req ~status ~content_type headers in
+    (* a cache has to know of each size that it varies *)
+    let headers = if Mime.compressible content_type then varies_by_encoding headers else headers in
+    let can_be_kept = (req.meth = H.GET || req.meth = H.HEAD) && status / 100 = 2 in
+    let etag =
+      match Headers.get headers "etag" with
+      | Some etag when encoding = Identity -> Some etag
+      | Some etag -> Some (Sem.weak etag)
+      | None -> if can_be_kept && not (Headers.has_token headers "cache-control" "no-store") then Some (body_etag body) else None
     in
-
-    (* 4. Content-Length; HEAD keeps headers but empty body *)
-    let headers = set_header headers "Content-Length" (string_of_int (String.length body)) in
-    { H.status = resp.H.status; headers; body = (if is_head then "" else body) }
+    let headers = match etag with Some etag -> Headers.put headers "ETag" etag | None -> headers in
+    let mtime = if Headers.mem req.headers "if-modified-since" then Option.bind (Headers.get headers "last-modified") Http_date.parse else None in
+    (* only for what would be sent otherwise: a page that is not there stays a 404 *)
+    if can_be_kept && Sem.not_modified ~etag ~mtime req.headers then without_body ~status:304 headers
+    else begin
+      let body, headers =
+        match encoding with
+        | Gzip -> (Gzip.gzip body, ("Content-Encoding", "gzip") :: headers)
+        | Deflate -> (Gzip.deflate body, ("Content-Encoding", "deflate") :: headers)
+        | Identity | Brotli -> (body, headers)
+      in
+      { H.status; headers = Headers.put headers "Content-Length" (string_of_int (String.length body)); body = (if req.meth = H.HEAD then "" else body) }
+    end
   end

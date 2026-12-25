@@ -45,14 +45,14 @@ let send_stream t conn stream ~keep_alive =
   let req = Conn.req conn in
   let resp = Dispatch.hooked conn (Conn.resp_skeleton conn) in
   let sent = ref 0 in
-  let log ?error () = Dispatch.log t.dispatch conn ?error ~status:resp.status ~bytes:!sent in
+  let log ?error status = Dispatch.log t.dispatch conn ?error ~status ~bytes:!sent in
   match Response_writer.stream t.w t.flow ~fs:t.dispatch.fs ~req ~resp ~keep_alive ~sent stream with
-  | Whole -> log (); keep_alive
-  | Cut error -> log ?error (); false
-  | Nothing None -> send t conn (t.dispatch.on_error (No_route req)) ~keep_alive
-  | Nothing (Some (e, backtrace)) -> send t ~error:(Access.failure e backtrace) conn (t.dispatch.on_error (Handler_exception (e, req))) ~keep_alive
-  | Refused why -> send t ~error:why conn (t.dispatch.on_error (No_route req)) ~keep_alive
-  | exception e -> log (); raise e (* the client is gone, which is how most event streams end *)
+  | status, Whole -> log status; keep_alive
+  | status, Cut error -> log ?error status; false
+  | _, Nothing None -> send t conn (t.dispatch.on_error (No_route req)) ~keep_alive
+  | _, Nothing (Some (e, backtrace)) -> send t ~error:(Access.failure e backtrace) conn (t.dispatch.on_error (Handler_exception (e, req))) ~keep_alive
+  | _, Refused why -> send t ~error:why conn (t.dispatch.on_error (No_route req)) ~keep_alive
+  | exception e -> log resp.status; raise e (* the client is gone, which is how most event streams end *)
 
 (* The app would see an empty form, and whoever has sent it would look for the mistake there. *)
 let check_form headers =

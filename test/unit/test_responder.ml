@@ -3,27 +3,41 @@ open Responder
 module H = Http
 module Sem = Http_semantics
 
-let%test "content_type_of: explicit ct" =
-  content_type_of { H.status = 200; headers = [("content-type", "text/html")]; body = "" } = "text/html"
+let has_header = Headers.mem
 
-let%test "content_type_of: missing ct" =
-  content_type_of { H.status = 200; headers = []; body = "" } = "application/octet-stream"
+let%test "an ETag is the same for the same bytes, and another for others" =
+  let texts = [ ""; "a"; "hello"; "world"; "hello world, 16b"; "hello world, 16c"; "iello world, 16b"; String.make 8 '\000'; String.make 16 '\000'; String.make 9 '\128' ] in
+  let etags = List.map body_etag texts in
+  List.length (List.sort_uniq compare etags) = List.length texts && List.map body_etag texts = etags
+  && List.for_all (fun etag -> String.starts_with ~prefix:"W/\"" etag && String.ends_with ~suffix:"\"" etag) etags
 
-let%test "body_etag: quoted" =
-  let e = body_etag "hello" in
-  String.length e > 2 && e.[0] = '"' && e.[String.length e - 1] = '"'
+let%prop "one bit makes another ETag" = fun (s : string) (at : int) ->
+  s = "" || begin
+    let at = abs at mod (8 * String.length s) in
+    body_etag s <> body_etag (String.mapi (fun i c -> if i = at / 8 then Char.chr (Char.code c lxor (1 lsl (at mod 8))) else c) s)
+  end
 
-let%test "body_etag: deterministic" =
-  body_etag "hello" = body_etag "hello"
+let%test "only what can be kept gets one" =
+  let etag ?(meth = H.GET) resp = Headers.get (finalize ~req:(H.make_request ~meth ~path:"/" ()) resp).headers "etag" in
+  etag (H.text "x") <> None && etag ~meth:HEAD (H.text "x") = etag (H.text "x") && etag ~meth:POST (H.text "x") = None && etag (H.text ~status:404 "x") = None
+  && etag (H.text ~headers:[ ("Cache-Control", "no-store") ] "x") = None
 
-let%test "body_etag: different bodies differ" =
-  body_etag "hello" <> body_etag "world"
+let%test_unit "a compressed page is not the same to the byte" =
+  let resp = H.html ~headers:[ ("ETag", {|"v1"|}) ] (String.make 5000 'x') in
+  let ask headers = finalize ~req:(H.make_request ~meth:GET ~path:"/" ~headers ()) resp in
+  let r = ask [ ("accept-encoding", "gzip") ] in
+  Hunt_unit.check "it says so" (Headers.get r.headers "etag" = Some {|W/"v1"|} && Headers.get r.headers "content-encoding" = Some "gzip" && Gzip.gunzip r.body = resp.body);
+  Hunt_unit.check "and it is good for either" ((ask [ ("if-none-match", {|W/"v1"|}) ]).status = 304 && (ask [ ("if-none-match", {|"v1"|}) ]).status = 304)
 
-let%test "set_header: adds header"   = has_header (set_header [] "X-Foo" "bar") "X-Foo"
-let%test "has_header: missing"       = not (has_header [] "X-Foo")
-let%test "set_header: replaces ci"   =
-  let h = set_header [("content-type", "text/plain")] "Content-Type" "text/html" in
-  Sem.header h "content-type" = Some "text/html"
+let%test "what may not be changed is not" =
+  let encoding headers =
+    Headers.get (finalize ~req:(H.make_request ~meth:GET ~path:"/" ~headers:[ ("accept-encoding", "gzip") ] ()) (H.html ~headers (String.make 5000 'x'))).headers "content-encoding" in
+  encoding [ ("Cache-Control", "no-transform") ] = None && encoding [ ("Content-Encoding", "br") ] = Some "br" && encoding [] = Some "gzip"
+
+let%test "a page that has a date" =
+  let date = Http_date.format 1_000_000. in
+  let status since = (finalize ~req:(H.make_request ~meth:GET ~path:"/" ~headers:[ ("if-modified-since", Http_date.format since) ] ()) (H.html ~headers:[ ("last-modified", date) ] "x")).status in
+  status 1_000_000. = 304 && status 999_999. = 200
 
 let%test_unit "finalize: adds ETag and Content-Length" =
   let req = H.make_request ~meth:H.GET ~path:"/" () in

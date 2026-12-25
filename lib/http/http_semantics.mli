@@ -17,15 +17,16 @@
 val header : (string * string) list -> string -> string option
 
 (** A content-coding the server supports. *)
-type encoding = Identity | Gzip | Deflate
+type encoding = Identity | Gzip | Deflate | Brotli
 
-(** The wire token for an encoding (["gzip"], ["deflate"], ["identity"]). *)
+(** The wire token for an encoding (["gzip"], ["deflate"], ["br"], ["identity"]). *)
 val encoding_token : encoding -> string
 
 (** Pick the best supported encoding given an [Accept-Encoding] value (q-values
-    honoured; ["*"] handled; q=0 forbids; ties prefer gzip). Absent/empty header
-    or no acceptable coding yields {!Identity}. *)
-val negotiate_encoding : ?accept:string option -> unit -> encoding
+    honoured; ["*"] handled; q=0 forbids). Absent/empty header
+    or no acceptable coding yields {!Identity}.
+    @param available what there is, the best first; [[Gzip; Deflate]] without it *)
+val negotiate_encoding : ?accept:string option -> ?available:encoding list -> unit -> encoding
 
 (** Wrap a content-hash hex string as a strong, quoted ETag. *)
 val make_etag : string -> string
@@ -47,3 +48,14 @@ type range = { first : int; last : int }
     - [`Unsatisfiable] — caller should answer 416 *)
 val parse_range :
   len:int -> (string * string) list -> [ `None | `Range of range | `Unsatisfiable ]
+
+(** The same ETag for something that is as good, but not the same to the byte, such as the compressed form of a page. *)
+val weak : string -> string
+
+(** What the client has is still good: by [If-None-Match], or without that by [If-Modified-Since]. *)
+val not_modified : etag:string option -> mtime:float option -> (string * string) list -> bool
+
+(** What to send to a client that asks for something of this length: nothing, for it has it already; all of it; a part; or that there is
+    no such part. A part is only for whoever has the beginning of the same, if [If-Range] says which that is. *)
+val portion :
+  etag:string option -> mtime:float option -> length:int -> (string * string) list -> [ `Not_modified | `Whole | `Part of range | `Unsatisfiable ]

@@ -32,7 +32,7 @@ let%prop "compress then decompress is the identity" =
    inflate leaves nothing behind for the next message *)
 let%test "a reused stream is byte-identical to a fresh one; a failed inflate leaves no residue" =
   let fresh s =
-    let out = run (new_deflater ()) s Zlib.Sync_flush in
+    let out = Flate.run (Flate.stream (new_deflater ())) s Sync_flush in
     String.sub out 0 (String.length out - 4)
   in
   (* an incompressible 40 KB (an LCG's bytes) overflows the 16 KB output buffer: the drain loop runs *)
@@ -47,5 +47,5 @@ let%test "a reused stream is byte-identical to a fresh one; a failed inflate lea
 let%test "an inflate bomb is refused as it grows, and the next message is unaffected" =
   let bomb = compress (String.make 2_000_000 '\000') in (* ~9 KB on the wire *)
   String.length bomb < 16_384
-  && (match decompress ~limit:100_000 bomb with _ -> false | exception Too_large -> true)
-  && decompress ~limit:100_000 (compress "fine") = "fine"
+  && (match decompress ~at_most:100_000 bomb with _ -> false | exception Flate.Too_large -> true)
+  && decompress ~at_most:100_000 (compress "fine") = "fine"

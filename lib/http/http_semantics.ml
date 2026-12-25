@@ -17,9 +17,9 @@ let split_commas (s : string) : string list =
 
 (* ---- content-encoding negotiation ---- *)
 
-type encoding = Identity | Gzip | Deflate
+type encoding = Identity | Gzip | Deflate | Brotli
 
-let encoding_token = function Identity -> "identity" | Gzip -> "gzip" | Deflate -> "deflate"
+let encoding_token = function Identity -> "identity" | Gzip -> "gzip" | Deflate -> "deflate" | Brotli -> "br"
 
 (* Parse one "token;q=0.5" element into (token, q). Missing q defaults to 1.0;
    a malformed q is treated as 1.0. q is clamped to [0,1]. *)
@@ -39,32 +39,18 @@ let parse_coding (elt : string) : string * float =
     in
     (tok, Float.max 0.0 (Float.min 1.0 q))
 
-(* Given the request's Accept-Encoding, pick the best SUPPORTED encoding (we
-   support gzip + deflate). RFC 7231 semantics:
-   - absent header => identity is acceptable (return Identity)
-   - q=0 forbids an encoding
-   - "*" sets the default for codings not explicitly listed
-   - identity is acceptable unless explicitly forbidden (identity;q=0 or *;q=0)
-   Preference order among acceptable codings we support: gzip > deflate. *)
-let negotiate_encoding ?(accept = None) () : encoding =
+(* The one of [available] that the client likes best, and of equals the first. One that it does not name has the weight of "*", and
+   without that it cannot read it. *)
+let negotiate_encoding ?(accept = None) ?(available = [ Gzip; Deflate ]) () : encoding =
   match accept with
   | None | Some "" -> Identity
   | Some s ->
     let codings = List.map parse_coding (split_commas s) in
-    let q_of tok =
-      (* explicit token wins; else "*"; else default 1.0 for identity, 0 unknown *)
-      match List.assoc_opt tok codings with
-      | Some q -> Some q
-      | None -> (
-        match List.assoc_opt "*" codings with
-        | Some q -> Some q
-        | None -> if tok = "identity" then Some 1.0 else None)
+    let weight encoding =
+      match List.assoc_opt (encoding_token encoding) codings with Some q -> q | None -> Option.value (List.assoc_opt "*" codings) ~default:0.
     in
-    let gzip_q = Option.value ~default:0.0 (q_of "gzip") in
-    let deflate_q = Option.value ~default:0.0 (q_of "deflate") in
-    if gzip_q > 0.0 && gzip_q >= deflate_q then Gzip
-    else if deflate_q > 0.0 then Deflate
-    else Identity
+    let better (best, most) encoding = let q = weight encoding in if q > most then (encoding, q) else (best, most) in
+    fst (List.fold_left better (Identity, 0.) available)
 
 (* ---- ETag / conditional requests ---- *)
 
@@ -89,17 +75,19 @@ let if_none_match_satisfied ~etag (headers : (string * string) list) : bool =
       List.exists (fun t -> strip t = strip etag) (split_commas v)
 
 (* If-Modified-Since: true (=> 304) when the resource's mtime is NOT newer than
-   the date the client holds. We compare as HTTP-date strings only when equal;
-   for correctness we compare parsed epoch seconds. *)
+   the date the client holds, which has whole seconds only. *)
 let if_modified_since_satisfied ~mtime (headers : (string * string) list) : bool =
   match header headers "if-modified-since" with
   | None -> false
   | Some v -> (
-    match Http_date.parse v with Some t -> mtime <= t | None -> false)
+    match Http_date.parse v with Some t -> Float.floor mtime <= t | None -> false)
 
 (* ---- Range (RFC 7233), single range only ---- *)
 
 type range = { first : int; last : int } (* inclusive, resolved against length *)
+
+(* digits and nothing else: OCaml would read "0x10" and "1_000", too *)
+let number s = if s <> "" && String.for_all (function '0' .. '9' -> true | _ -> false) s then int_of_string_opt s else None
 
 (* Parse "bytes=START-END" / "bytes=START-" / "bytes=-SUFFIX" against [len].
    Returns None for: non-bytes units, multiple ranges (we serve the whole body),
@@ -124,20 +112,42 @@ let parse_range ~len (headers : (string * string) list) : [ `None | `Range of ra
           | "", "" -> `None
           | "", suffix -> (
             (* last N bytes *)
-            match int_of_string_opt suffix with
-            | Some n when n > 0 ->
+            match number suffix with
+            | Some n when n > 0 && len > 0 ->
               let first = Stdlib.max 0 (len - n) in
               `Range { first; last = len - 1 }
-            | _ -> `Unsatisfiable)
+            | Some _ -> `Unsatisfiable
+            | None -> `None)
           | start, "" -> (
-            match int_of_string_opt start with
+            match number start with
             | Some s when s < len -> `Range { first = s; last = len - 1 }
             | Some _ -> `Unsatisfiable
             | None -> `None)
           | start, stop -> (
-            match (int_of_string_opt start, int_of_string_opt stop) with
+            match (number start, number stop) with
             | Some s, Some e when s <= e && s < len ->
               `Range { first = s; last = Stdlib.min e (len - 1) }
-            | Some s, Some _ when s >= len -> `Unsatisfiable
+            | Some s, Some e when s <= e -> `Unsatisfiable
             | _ -> `None))
         | _ -> `None)
+
+(* ---- both together, for something that has a length ---- *)
+
+let is_weak etag = String.starts_with ~prefix:"W/" etag
+let weak etag = if is_weak etag then etag else "W/" ^ etag
+
+let not_modified ~etag ~mtime headers =
+  if Headers.mem headers "if-none-match" then Option.fold etag ~none:false ~some:(fun etag -> if_none_match_satisfied ~etag headers)
+  else Option.fold mtime ~none:false ~some:(fun mtime -> if_modified_since_satisfied ~mtime headers)
+
+(* Whoever goes on with something wants the rest of the same, or else all of it (RFC 9110 §13.1.5). *)
+let is_still_the_same ~etag ~mtime headers =
+  match Headers.get headers "if-range" with
+  | None -> true
+  | Some said when String.length said > 0 && (said.[0] = '"' || is_weak said) -> Some said = etag && not (is_weak said)
+  | Some said -> ( match (Http_date.parse said, mtime) with Some t, Some mtime -> Float.floor mtime = t | _ -> false)
+
+let portion ~etag ~mtime ~length headers =
+  if not_modified ~etag ~mtime headers then `Not_modified
+  else if not (Headers.mem headers "range" && is_still_the_same ~etag ~mtime headers) then `Whole
+  else match parse_range ~len:length headers with `None -> `Whole | `Range range -> `Part range | `Unsatisfiable -> `Unsatisfiable

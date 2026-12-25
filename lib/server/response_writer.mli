@@ -3,9 +3,9 @@
     {[
       Response_writer.whole w (Http.text "hi") ~keep_alive:true;
       match Response_writer.stream w flow ~fs ~req ~resp ~keep_alive ~sent:(ref 0) (File ("/tmp/hares.csv", "text/csv")) with
-      | Whole -> next ()
-      | Cut _ -> close ()
-      | Nothing _ | Refused _ -> not_found ()
+      | _, Whole -> next ()
+      | _, Cut _ -> close ()
+      | _, (Nothing _ | Refused _) -> not_found ()
     ]} *)
 
 (** An answer that is in memory, as {!Responder.finalize} leaves it. It stands in the buffer then, and goes out with a flush. *)
@@ -25,7 +25,9 @@ type ended =
   | Refused of string  (** Nothing was sent: this name of a file could lead out of its folder. *)
 
 (** Sends the status and the headers of [resp], and then what the stream has, as far as the client takes it. To a HEAD request
-    only the first two. [flow] is what [w] writes to.
+    only the first two. The status comes back, since of a file the client may have what it needs already (304), or want only a part of
+    it (206, 416): it has an [ETag] and a [Last-Modified]. Chunks that are a text are compressed for a client that can read that, and
+    each can be read as soon as it is there; events are sent as they are. [flow] is what [w] writes to.
     @param sent so many bytes of the body went out, also when the client goes away in between *)
 val stream :
   Eio.Buf_write.t ->
@@ -36,4 +38,4 @@ val stream :
   keep_alive:bool ->
   sent:int ref ->
   Conn.stream ->
-  ended
+  int * ended

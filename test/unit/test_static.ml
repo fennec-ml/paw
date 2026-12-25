@@ -1,224 +1,159 @@
 (* Static. *)
 open Static
-module H = Http
-module Sem = Http_semantics
 
-let req_ ?(meth = H.GET) ?(headers = []) path = H.make_request ~meth ~path ~headers ()
-let status_of_ = function Some (r : H.response) -> r.H.status | None -> 0
-let body_of_ = function Some (r : H.response) -> r.H.body | None -> ""
-let hdr_ r k = match r with Some (resp : H.response) -> Sem.header resp.H.headers k | None -> None
+let write_ file text = Out_channel.with_open_bin file (fun out -> output_string out text)
 
-let write_ path contents =
-  let oc = open_out_bin path in
-  output_string oc contents;
-  close_out oc
+let rec remove_ file =
+  match (Unix.lstat file).st_kind with
+  | S_DIR -> Array.iter (fun name -> remove_ (Filename.concat file name)) (Sys.readdir file); Unix.rmdir file
+  | _ -> Sys.remove file
 
-let rec mkdir_p_ d =
-  if not (Sys.file_exists d) then (
-    mkdir_p_ (Filename.dirname d);
-    try Unix.mkdir d 0o755 with _ -> ())
+let a_folder_ files use =
+  let root = Filename.temp_dir "paw_static" "" in
+  let put (name, text) =
+    let file = Filename.concat root name in
+    let dir = Filename.dirname file in
+    if not (Sys.file_exists dir) then Unix.mkdir dir 0o755;
+    write_ file text
+  in
+  Fun.protect ~finally:(fun () -> remove_ root) (fun () -> List.iter put files; use root)
+
+(* as it leaves the server: status, headers, body; 0 for what is left to the next paw *)
+let ask_ ?(meth = Http.GET) ?(headers = []) static path =
+  let req = Http.make_request ~meth ~path ~headers () in
+  let c = static (Conn.make req) in
+  if not (Conn.answered c) then { Http.status = 0; headers = []; body = "" }
+  else match Conn.stream c with
+    | Some (File (path, content_type)) -> { status = 200; headers = [ ("streamed", path); ("content-type", content_type) ]; body = "" }
+    | _ -> Responder.finalize ~req (Option.get (Conn.resp c))
+
+let get_ name (resp : Http.response) = Headers.get resp.headers name
+let status_ (resp : Http.response) = resp.status
+let check = Hunt_unit.check
 
 let%test "a path names a file, as it is written on the disk" =
-  let of_ path = key (req_ path).H.path in
-  of_ "/" = Some "index.html" && of_ "/robots.txt" = Some "robots.txt" && of_ "/img/logo.svg" = Some "img/logo.svg"
-  && of_ "//img/./logo.svg" = Some "img/logo.svg" && of_ "/a%20fox/gr%C3%BCn.svg" = Some "a fox/grün.svg"
+  key "/" = Some "index.html" && key "/robots.txt" = Some "robots.txt" && key "/img/logo.svg" = Some "img/logo.svg"
+  && key (Http.make_request ~meth:GET ~path:"//img/./logo.svg" ()).path = Some "img/logo.svg" && key "/a%20fox/gr%C3%BCn.svg" = Some "a fox/grün.svg"
+
 let%test "no way leads out of the root" =
-  let of_ path = key (req_ path).H.path in
+  let of_ path = key (Http.make_request ~meth:GET ~path ()).path in
   of_ "/../etc/passwd" = Some "etc/passwd" && of_ "/img/%2e%2e/../../etc/passwd" = Some "etc/passwd"
   && of_ "/..%2F..%2Fetc%2Fpasswd" = None && of_ "/img/..%2Flogo.svg" = None
+
 let%test "a NUL ends no name, and a control byte is in none" =
-  let of_ path = key (req_ path).H.path in
-  of_ "/robots.txt%00.png" = None && of_ "/robots.txt\000.png" = None && of_ "/img/\tlogo.svg" = None
+  key "/robots.txt%00.png" = None && key "/robots.txt\000.png" = None && key "/img/\tlogo.svg" = None
 
-let%test "cache-control html -> no-cache" = default_cache_control "text/html; charset=utf-8" = "no-cache"
-let%test "cache-control js -> public max-age" = default_cache_control "application/javascript" = "public, max-age=3600"
-let%test "cache-control css -> public max-age" = default_cache_control "text/css" = "public, max-age=3600"
+let%test "what begins with a dot is for somebody else, but for the folder that has a standard" =
+  List.for_all (fun path -> key path = None) [ "/.env"; "/.git/config"; "/img/.DS_Store"; "/%2eenv" ]
+  && key "/.well-known/security.txt" = Some ".well-known/security.txt"
 
-let%test_unit "Dir: happy path" =
-  let root = Filename.temp_file "paw_static" "" in
-  Sys.remove root;
-  Unix.mkdir root 0o755;
-  write_ (Filename.concat root "index.html") "<h1>home</h1>";
-  write_ (Filename.concat root "robots.txt") "User-agent: *\n";
-  mkdir_p_ (Filename.concat root "img");
-  write_ (Filename.concat root "img/logo.svg") "<svg/>";
-  write_ (Filename.concat root "big.bin") (String.make 1000 'X');
-  (try Unix.symlink "/etc/hosts" (Filename.concat root "escape") with _ -> ());
-  let src = Dir root in
-  let serve r = respond src r in
-  let check = Hunt_unit.check in
-  check "index served" (status_of_ (serve (req_ "/")) = 200);
-  check "index body" (body_of_ (serve (req_ "/")) = "<h1>home</h1>");
-  check "robots served" (status_of_ (serve (req_ "/robots.txt")) = 200);
-  check "nested svg" (status_of_ (serve (req_ "/img/logo.svg")) = 200);
-  check "svg mime" (hdr_ (serve (req_ "/img/logo.svg")) "content-type" = Some "image/svg+xml");
-  check "missing -> None (404 fallthrough)" (status_of_ (serve (req_ "/nope.txt")) = 0);
-  (* cleanup *)
-  (try Sys.remove (Filename.concat root "escape") with _ -> ());
-  List.iter (fun f -> try Sys.remove (Filename.concat root f) with _ -> ())
-    [ "index.html"; "robots.txt"; "img/logo.svg"; "big.bin" ];
-  (try Unix.rmdir (Filename.concat root "img") with _ -> ());
-  (try Unix.rmdir root with _ -> ())
+let%test_unit "the files of a folder" =
+  a_folder_ [ ("index.html", "<h1>home</h1>"); ("img/logo.svg", "<svg/>"); ("docs.html", "docs"); ("blog/index.html", "blog") ] (fun root ->
+      let static = make (Dir root) in
+      let home = ask_ static "/" and logo = ask_ static "/img/logo.svg" in
+      check "a page" (home.status = 200 && home.body = "<h1>home</h1>" && get_ "cache-control" home = Some "no-cache");
+      check "a picture" (logo.body = "<svg/>" && get_ "content-type" logo = Some "image/svg+xml" && get_ "cache-control" logo = Some "public, max-age=3600");
+      check "all else goes on" (List.for_all (fun path -> status_ (ask_ static path) = 0) [ "/nope.txt"; "/img"; "/docs"; "/blog" ]);
+      check "and so does what is not to be read" (status_ (ask_ ~meth:POST static "/") = 0);
+      check "as it is told" (get_ "cache-control" (ask_ (make ~cache_control:"max-age=60" (Dir root)) "/") = Some "max-age=60");
+      let site = make ~site:true (Dir root) in
+      check "a site has pages without their ending" ((ask_ site "/docs").body = "docs" && (ask_ site "/blog").body = "blog" && status_ (ask_ site "/none") = 0))
 
-let%test_unit "Dir: traversal & symlink escape" =
-  let root = Filename.temp_file "paw_static" "" in
-  Sys.remove root;
-  Unix.mkdir root 0o755;
-  write_ (Filename.concat root "robots.txt") "User-agent: *\n";
-  mkdir_p_ (Filename.concat root "img");
-  write_ (Filename.concat root "img/logo.svg") "<svg/>";
-  (try Unix.symlink "/etc/hosts" (Filename.concat root "escape") with _ -> ());
-  let src = Dir root in
-  let serve r = respond src r in
-  Unix.symlink "img" (Filename.concat root "pictures");
-  Hunt_unit.check "symlink escape not served" (status_of_ (serve (req_ "/escape")) <> 200);
-  Hunt_unit.check "a link that stays below the root is" (status_of_ (serve (req_ "/pictures/logo.svg")) = 200);
-  Hunt_unit.check "a name in other letters is another name"
-    (List.for_all (fun path -> status_of_ (serve (req_ path)) = 0) [ "/ROBOTS.txt"; "/IMG/logo.svg"; "/Pictures/logo.svg"; "/pictures/Logo.svg" ]);
-  (* cleanup *)
-  List.iter (fun link -> try Sys.remove (Filename.concat root link) with _ -> ()) [ "escape"; "pictures" ];
-  List.iter (fun f -> try Sys.remove (Filename.concat root f) with _ -> ())
-    [ "robots.txt"; "img/logo.svg" ];
-  (try Unix.rmdir (Filename.concat root "img") with _ -> ());
-  (try Unix.rmdir root with _ -> ())
+let%test_unit "no link leads out, and a name is spelt as on the disk" =
+  a_folder_ [ ("robots.txt", "all"); ("img/logo.svg", "<svg/>") ] (fun root ->
+      let static = make (Dir root) and link target name = Unix.symlink target (Filename.concat root name) in
+      link "/etc/hosts" "escape";
+      link "/etc" "etc";
+      link "img" "pictures";
+      check "out" (status_ (ask_ static "/escape") = 0 && status_ (ask_ static "/etc/hosts") = 0);
+      check "within" (status_ (ask_ static "/pictures/logo.svg") = 200);
+      check "in other letters"
+        (List.for_all (fun path -> status_ (ask_ static path) = 0) [ "/ROBOTS.txt"; "/IMG/logo.svg"; "/Pictures/logo.svg"; "/pictures/Logo.svg" ]);
+      Sys.remove (Filename.concat root "pictures");
+      link "/etc" "pictures";
+      check "a link that has been turned elsewhere" (status_ (ask_ static "/pictures/logo.svg") = 0 && status_ (ask_ static "/pictures/hosts") = 0))
 
-let%test_unit "Dir: conditional & range" =
-  let root = Filename.temp_file "paw_static" "" in
-  Sys.remove root;
-  Unix.mkdir root 0o755;
-  write_ (Filename.concat root "robots.txt") "User-agent: *\n";
-  write_ (Filename.concat root "big.bin") (String.make 1000 'X');
-  let src = Dir root in
-  let serve r = respond src r in
-  let check = Hunt_unit.check in
-  let etag = match hdr_ (serve (req_ "/robots.txt")) "etag" with Some e -> e | None -> "" in
-  check "has etag" (etag <> "");
-  check "If-None-Match -> 304"
-    (status_of_ (serve (req_ ~headers:[ ("If-None-Match", etag) ] "/robots.txt")) = 304);
-  check "Range -> 206"
-    (status_of_ (serve (req_ ~headers:[ ("Range", "bytes=0-9") ] "/big.bin")) = 206);
-  check "Range body length"
-    (String.length (body_of_ (serve (req_ ~headers:[ ("Range", "bytes=0-9") ] "/big.bin"))) = 10);
-  check "Range content-range"
-    (hdr_ (serve (req_ ~headers:[ ("Range", "bytes=0-9") ] "/big.bin")) "content-range"
-     = Some "bytes 0-9/1000");
-  check "unsatisfiable Range -> 416"
-    (status_of_ (serve (req_ ~headers:[ ("Range", "bytes=5000-6000") ] "/big.bin")) = 416);
-  check "HEAD range empty body"
-    (String.length (body_of_ (serve (req_ ~meth:H.HEAD ~headers:[ ("Range", "bytes=0-9") ] "/big.bin"))) = 0);
-  (* cleanup *)
-  List.iter (fun f -> try Sys.remove (Filename.concat root f) with _ -> ())
-    [ "robots.txt"; "big.bin" ];
-  (try Unix.rmdir root with _ -> ())
+let%test_unit "a file that changes is sent as it is now" =
+  a_folder_ [ ("a.txt", "one") ] (fun root ->
+      let static = make (Dir root) and file = Filename.concat root "a.txt" in
+      let before = ask_ static "/a.txt" in
+      check "the same as long as it is the same" (get_ "etag" before = get_ "etag" (ask_ static "/a.txt"));
+      write_ file "two";
+      let after = ask_ static "/a.txt" in
+      check "changed" (after.body = "two" && get_ "etag" after <> get_ "etag" before);
+      Sys.remove file;
+      check "gone" (status_ (ask_ static "/a.txt") = 0))
 
-let%test_unit "Dir: caching (mtime reuse)" =
-  let root = Filename.temp_file "paw_static" "" in
-  Sys.remove root;
-  Unix.mkdir root 0o755;
-  write_ (Filename.concat root "big.bin") (String.make 1000 'X');
-  let src = Dir root in
-  let serve r = respond src r in
-  let e1 = hdr_ (serve (req_ "/big.bin")) "etag" in
-  let e2 = hdr_ (serve (req_ "/big.bin")) "etag" in
-  Hunt_unit.check "stable etag across reads" (e1 = e2);
-  (try Sys.remove (Filename.concat root "big.bin") with _ -> ());
-  (try Unix.rmdir root with _ -> ())
+let%test_unit "a client that has it already, and one that wants a part" =
+  let large = String.init 1000 (fun i -> Char.chr (97 + (i mod 26))) in
+  let all static =
+    let ask ?meth headers = ask_ ?meth ~headers static "/a.bin" in
+    let first = ask [] in
+    let etag = Option.get (get_ "etag" first) in
+    check "304" (status_ (ask [ ("If-None-Match", etag) ]) = 304 && status_ (ask [ ("If-None-Match", "\"other\"") ]) = 200);
+    let part = ask [ ("Range", "bytes=26-35") ] in
+    check "206" (part.status = 206 && part.body = "abcdefghij" && get_ "content-range" part = Some "bytes 26-35/1000" && get_ "content-length" part = Some "10");
+    let head = ask ~meth:HEAD [ ("Range", "bytes=26-35") ] in
+    check "HEAD" (head.status = 206 && head.body = "" && get_ "content-length" head = Some "10");
+    let none = ask [ ("Range", "bytes=5000-6000") ] in
+    check "416" (none.status = 416 && get_ "content-range" none = Some "bytes */1000");
+    check "the rest of the same" (status_ (ask [ ("Range", "bytes=26-"); ("If-Range", etag) ]) = 206);
+    check "all of another" ((ask [ ("Range", "bytes=26-"); ("If-Range", "\"other\"") ]).body = large)
+  in
+  a_folder_ [ ("a.bin", large) ] (fun root ->
+      all (make (Dir root));
+      let first = ask_ (make (Dir root)) "/a.bin" in
+      let since = Option.get (get_ "last-modified" first) in
+      check "304 by its date, though the disk knows it more precisely" (status_ (ask_ ~headers:[ ("If-Modified-Since", since) ] (make (Dir root)) "/a.bin") = 304));
+  all (make (Embedded ("test", function "a.bin" -> Some large | _ -> None)));
+  let empty = make (Embedded ("empty", function "e.css" -> Some "" | _ -> None)) in
+  check "nothing at all" (status_ (ask_ empty "/e.css") = 200);
+  List.iter (fun range -> check range (status_ (ask_ ~headers:[ ("Range", range) ] empty "/e.css") = 416)) [ "bytes=-5"; "bytes=0-9" ]
 
-let _big_html = H.html (String.make 2000 'a')
+let%test_unit "a text is compressed once, for who can read it" =
+  let text = String.concat "\n" (List.init 500 (Printf.sprintf "let a%d = 1;")) in
+  let static = make (Embedded ("test", function "a.js" -> Some text | "a.png" -> Some text | _ -> None)) in
+  let ask path encoding = ask_ ~headers:[ ("Accept-Encoding", encoding) ] static path in
+  let plain = ask_ static "/a.js" and gzip = ask "/a.js" "gzip, br" in
+  check "gzip" (get_ "content-encoding" gzip = Some "gzip" && Gzip.gunzip gzip.body = text && (ask "/a.js" "gzip").body == gzip.body);
+  check "a cache knows" (get_ "vary" gzip = Some "Accept-Encoding" && get_ "vary" plain = Some "Accept-Encoding");
+  check "what it has is as good" (status_ (ask_ ~headers:[ ("If-None-Match", Option.get (get_ "etag" gzip)) ] static "/a.js") = 304);
+  check "a part is one of the whole" (get_ "content-encoding" (ask_ ~headers:[ ("Accept-Encoding", "gzip"); ("Range", "bytes=0-9") ] static "/a.js") = None);
+  check "a picture is not" (get_ "content-encoding" (ask "/a.png" "gzip") = None)
 
-let%test "gzip content-encoding" =
-  let gz = Responder.finalize ~now:0.0 ~req:(req_ ~headers:[ ("Accept-Encoding", "gzip") ] "/") _big_html in
-  Sem.header gz.H.headers "content-encoding" = Some "gzip"
+let%test_unit "what has been compressed already is taken" =
+  let text = String.make 3000 'x' in
+  a_folder_ [ ("a.js", text); ("a.js.br", "BR"); ("a.js.gz", "GZ"); ("b.js", text); ("b.js.br", "OLD") ] (fun root ->
+      Unix.utimes (Filename.concat root "b.js.br") 1000. 1000.;
+      let static = make (Dir root) in
+      let ask path encoding = let r = ask_ ~headers:[ ("Accept-Encoding", encoding) ] static path in (get_ "content-encoding" r, r.body) in
+      check "br" (ask "/a.js" "gzip, deflate, br" = (Some "br", "BR"));
+      check "gz" (ask "/a.js" "gzip" = (Some "gzip", "GZ"));
+      check "neither" (ask "/a.js" "identity" = (None, text));
+      check "not an older one" (fst (ask "/b.js" "br, gzip") = Some "gzip"))
 
-let%test "gzip vary set" =
-  let gz = Responder.finalize ~now:0.0 ~req:(req_ ~headers:[ ("Accept-Encoding", "gzip") ] "/") _big_html in
-  Sem.header gz.H.headers "vary" = Some "Accept-Encoding"
+let%test_unit "the longest unused make room" =
+  let reads = ref 0 in
+  let static = make ~cache:10_000 (Embedded ("test", fun name -> if Filename.check_suffix name ".bin" then (incr reads; Some (String.make 1000 'x')) else None)) in
+  for i = 1 to 100 do ignore (ask_ static (Printf.sprintf "/%d.bin" i)) done;
+  check "each was read once" (!reads = 100);
+  ignore (ask_ static "/100.bin");
+  check "the last is there" (!reads = 100);
+  ignore (ask_ static "/1.bin");
+  check "the first is not" (!reads = 101)
 
-let%test "gzip body smaller" =
-  let gz = Responder.finalize ~now:0.0 ~req:(req_ ~headers:[ ("Accept-Encoding", "gzip") ] "/") _big_html in
-  String.length gz.H.body < 2000
+let%test_unit "a large one stays on the disk" =
+  a_folder_ [ ("film.mp4", String.make (largest + 1) 'x') ] (fun root ->
+      let r = ask_ (make (Dir root)) "/film.mp4" in
+      check "it is streamed" (get_ "streamed" r = Some (Unix.realpath (Filename.concat root "film.mp4")) && get_ "content-type" r = Some "video/mp4"))
 
-let%test "identity (no encoding header)" =
-  let id = Responder.finalize ~now:0.0 ~req:(req_ "/") _big_html in
-  Sem.header id.H.headers "content-encoding" = None
-
-let%test "tiny body not compressed" =
-  let tiny = Responder.finalize ~now:0.0 ~req:(req_ ~headers:[ ("Accept-Encoding", "gzip") ] "/") (H.html "hi") in
-  Sem.header tiny.H.headers "content-encoding" = None
-
-let%test "png not compressed" =
-  let png = Responder.finalize ~now:0.0 ~req:(req_ ~headers:[ ("Accept-Encoding", "gzip") ] "/")
-      (H.respond ~content_type:"image/png" (String.make 2000 'x')) in
-  Sem.header png.H.headers "content-encoding" = None
-
-let%test "finalize conditional 304" =
-  let id = Responder.finalize ~now:0.0 ~req:(req_ "/") _big_html in
-  let etag2 = match Sem.header id.H.headers "etag" with Some e -> e | None -> "" in
-  let cond = Responder.finalize ~now:0.0 ~req:(req_ ~headers:[ ("If-None-Match", etag2) ] "/") _big_html in
-  cond.H.status = 304
-
-let%test "304 has empty body" =
-  let id = Responder.finalize ~now:0.0 ~req:(req_ "/") _big_html in
-  let etag2 = match Sem.header id.H.headers "etag" with Some e -> e | None -> "" in
-  let cond = Responder.finalize ~now:0.0 ~req:(req_ ~headers:[ ("If-None-Match", etag2) ] "/") _big_html in
-  cond.H.body = ""
-
-let%test "HEAD empty body" =
-  let head = Responder.finalize ~now:0.0 ~req:(req_ ~meth:H.HEAD "/") _big_html in
-  head.H.body = ""
-
-let%test "HEAD has content-length" =
-  let head = Responder.finalize ~now:0.0 ~req:(req_ ~meth:H.HEAD "/") _big_html in
-  Sem.header head.H.headers "content-length" <> None
-
-let _emb_table =
-  [ ("index.html", "<h1>baked</h1>"); ("robots.txt", "User-agent: *\nDisallow: /\n");
-    ("app.js", String.make 2000 'j') ]
-let _emb = Embedded ("test_standalone", fun k -> List.assoc_opt k _emb_table)
-let _eserve r = respond _emb r
-
-let%test "embedded index served" = status_of_ (_eserve (req_ "/")) = 200
-let%test "embedded index body" = body_of_ (_eserve (req_ "/")) = "<h1>baked</h1>"
-let%test "embedded mime" = hdr_ (_eserve (req_ "/")) "content-type" = Some "text/html; charset=utf-8"
-let%test "embedded js served" = status_of_ (_eserve (req_ "/app.js")) = 200
-let%test "embedded missing -> None" = status_of_ (_eserve (req_ "/nope.js")) = 0
-let%test "embedded: what no file can be called is for the next paw" =
-  List.for_all (fun path -> status_of_ (_eserve (req_ path)) = 0) [ "/../etc/passwd"; "/..%2Findex.html"; "/index.html%00" ]
-let%test "html default -> no-cache" = hdr_ (_eserve (req_ "/")) "cache-control" = Some "no-cache"
-let%test "js default -> public max-age" = hdr_ (_eserve (req_ "/app.js")) "cache-control" = Some "public, max-age=3600"
-let%test "explicit cache-control overrides html" =
-  hdr_ (respond ~cache_control:"max-age=60" _emb (req_ "/")) "cache-control" = Some "max-age=60"
-
-let%test_unit "embedded etag + conditional" =
-  let eetag = match hdr_ (_eserve (req_ "/robots.txt")) "etag" with Some e -> e | None -> "" in
-  Hunt_unit.check "embedded has etag" (eetag <> "");
-  Hunt_unit.check "embedded If-None-Match -> 304"
-    (status_of_ (_eserve (req_ ~headers:[ ("If-None-Match", eetag) ] "/robots.txt")) = 304)
-
-let%test "embedded Range -> 206" =
-  status_of_ (_eserve (req_ ~headers:[ ("Range", "bytes=0-9") ] "/app.js")) = 206
-
-let%test "bundle A serves its own bytes" =
-  let a = Embedded ("bundle_a_st", fun k -> if k = "x.txt" then Some "AAAA" else None) in
-  body_of_ (respond a (req_ "/x.txt")) = "AAAA"
-
-let%test "bundle B serves its own bytes (no collision)" =
-  let _a = Embedded ("bundle_a_st", fun k -> if k = "x.txt" then Some "AAAA" else None) in
-  let b = Embedded ("bundle_b_st", fun k -> if k = "x.txt" then Some "BBBB" else None) in
-  ignore (respond _a (req_ "/x.txt"));
-  body_of_ (respond b (req_ "/x.txt")) = "BBBB"
-
-let%test "bundle A unchanged after B served" =
-  let a = Embedded ("bundle_a_st2", fun k -> if k = "x.txt" then Some "AAAA" else None) in
-  let b = Embedded ("bundle_b_st2", fun k -> if k = "x.txt" then Some "BBBB" else None) in
-  ignore (respond a (req_ "/x.txt"));
-  ignore (respond b (req_ "/x.txt"));
-  body_of_ (respond a (req_ "/x.txt")) = "AAAA"
-
-let _empty_emb = Embedded ("empty_st", fun k -> if k = "e.css" then Some "" else None)
-
-let%test "empty asset served (200)" = status_of_ (respond _empty_emb (req_ "/e.css")) = 200
-let%test "suffix Range on empty asset -> 416 (no crash)" =
-  status_of_ (respond _empty_emb (req_ ~headers:[ ("Range", "bytes=-5") ] "/e.css")) = 416
-let%test "0- Range on empty asset -> 416 (no crash)" =
-  status_of_ (respond _empty_emb (req_ ~headers:[ ("Range", "bytes=0-9") ] "/e.css")) = 416
+let%test_unit "domains ask at the same time" =
+  a_folder_ (List.init 20 (fun i -> (Printf.sprintf "%d.txt" i, String.make 2000 (Char.chr (65 + i))))) (fun root ->
+      let static = make ~cache:15_000 (Dir root) in
+      let one () =
+        List.for_all (fun k ->
+            let i = k mod 20 in
+            Gzip.gunzip (ask_ ~headers:[ ("Accept-Encoding", "gzip") ] static (Printf.sprintf "/%d.txt" i)).body = String.make 2000 (Char.chr (65 + i)))
+          (List.init 200 Fun.id)
+      in
+      check "each gets its file" (List.for_all Domain.join (List.init 3 (fun _ -> Domain.spawn one))))

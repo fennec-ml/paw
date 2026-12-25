@@ -59,3 +59,19 @@ let%test "range whole file"             = parse_range ~len:100 [("Range","bytes=
 let%test "range suffix > len"           = parse_range ~len:100 [("Range","bytes=-500")] = `Range { first = 0; last = 99 }
 let%test "range missing bytes="         = parse_range ~len:100 [("Range","0-10")] = `None
 let%test "range len 0 file"             = parse_range ~len:0 [("Range","bytes=0-0")] = `Unsatisfiable
+let%test "only digits are a number"     = List.for_all (fun range -> parse_range ~len:100 [ ("Range", range) ] = `None) [ "bytes=0x1-5"; "bytes=1_0-20"; "bytes=-0x5"; "bytes=+1-5" ]
+let%test "br where there is some"       = negotiate_encoding ~accept:(Some "gzip, deflate, br") ~available:[ Brotli; Gzip ] () = Brotli
+let%test "the client likes gzip better" = negotiate_encoding ~accept:(Some "gzip, br;q=0.5") ~available:[ Brotli; Gzip ] () = Gzip
+
+let%test "a date has whole seconds, a disk does not" =
+  if_modified_since_satisfied ~mtime:1_000_000.75 [ ("If-Modified-Since", Http_date.format 1_000_000.) ]
+
+let%test "an ETag that does not match is not overruled by a date" =
+  not (not_modified ~etag:(Some {|"a"|}) ~mtime:(Some 0.) [ ("If-None-Match", {|"b"|}); ("If-Modified-Since", Http_date.format 1_000_000.) ])
+
+let%test_unit "a part is for who has the beginning of the same" =
+  let ask said = portion ~etag:(Some {|"a"|}) ~mtime:(Some 1_000_000.5) ~length:100 (("Range", "bytes=50-") :: List.map (fun said -> ("If-Range", said)) said) in
+  let part = `Part { first = 50; last = 99 } in
+  Hunt_unit.check "whoever says nothing" (ask [] = part);
+  Hunt_unit.check "the same" (ask [ {|"a"|} ] = part && ask [ Http_date.format 1_000_000. ] = part);
+  Hunt_unit.check "another" (List.for_all (fun said -> ask [ said ] = `Whole) [ {|"b"|}; {|W/"a"|}; Http_date.format 999_000.; "nonsense"; "" ])
