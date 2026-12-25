@@ -15,7 +15,7 @@ val same_site_to_string : same_site -> string
 (** What a browser sends as [Cookie]. *)
 val parse_header : string -> (string * string) list
 
-(** What [Set-Cookie] says. Raises [Invalid_argument] for a name or a value that would end before its end, which would let whoever has written it say more
+(** What the header says that sets one. Raises [Invalid_argument] for a name or a value that would end before its end, which would let whoever has written it say more
     of the cookie. The parameters are those of {!Conn.set_cookie}. *)
 val to_set_cookie :
   name:string ->

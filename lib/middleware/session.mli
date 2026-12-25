@@ -1,4 +1,4 @@
-(** Sessions: a few values for each visitor, from one request to the next, such as who has signed in.
+(** The session of a visitor: a few values that stay from one request to the next, such as who has signed in.
 
     {[
       Paw.endpoint ()
@@ -21,7 +21,8 @@ type store = {
   delete : string -> unit;
 }
 
-(** @param secret what the cookie is signed with, 16 bytes or more. Without it that is made of [PAW_SECRET], see {!Secret}.
+(** The paw that keeps the session.
+    @param secret what the cookie is signed with, 16 bytes or more. Without it that is made of [PAW_SECRET], see {!Secret}.
     @param cookie its name, ["_paw_session"] without it
     @param domain the cookie is for all hosts below this one, too
     @param lifetime so many seconds without a visit, and it is over (default: a day)

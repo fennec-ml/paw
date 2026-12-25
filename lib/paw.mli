@@ -106,8 +106,7 @@ val max_body : int -> Endpoint.t -> Endpoint.t
 
 (** {2 Paws for all routes} *)
 
-(** Adds a paw that is asked for every request, before the routes: what others call middleware. They are asked in the order in which they
-    are added. *)
+(** Adds middleware: a paw that is asked for every request, before the routes. Several are asked in the order in which they are added. *)
 val use : t -> Endpoint.t -> Endpoint.t
 
 (** Asked when a route has matched, before its handler: the place for who may do what. What is not there stays a 404, and nobody is asked
@@ -176,7 +175,7 @@ val html : ?status:int -> ?headers:(string * string) list -> string -> t
 (** Sends plain text. *)
 val text : ?status:int -> ?headers:(string * string) list -> string -> t
 
-(** Sends JSON, the response of an API. The text is JSON already: which library makes it is up to you. *)
+(** Sends JSON, as a handler of an API does. The text is JSON already: which library makes it is up to you. *)
 val json : ?status:int -> ?headers:(string * string) list -> string -> t
 
 (** Sends anything else, with its content type. *)
@@ -245,7 +244,8 @@ val except : string list -> t -> t
 (** From a function that may have an answer. It is asked before anybody knows whether the request may have it, so it changes nothing. *)
 val fallthrough : (Http.request -> Http.response option) -> t
 
-(** A route that is a paw by itself, for whoever offers one to several endpoints. *)
+(** Routes that are paws by themselves, for whoever offers one to several endpoints: each answers its own method and path, and passes on all
+    else. {!use} adds one to an endpoint. *)
 module Route : sig
   val on : Http.meth -> string -> t -> t
   val get : string -> t -> t
