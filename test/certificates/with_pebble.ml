@@ -2,7 +2,7 @@
    server, which looks for the proof at port 5002 of the name:
 
      docker run --rm -d -p 14000:14000 -e PEBBLE_VA_NOSLEEP=1 ghcr.io/letsencrypt/pebble
-     PEBBLE=https://localhost:14000/dir PEBBLE_NAME=host.docker.internal dune exec paw/test/with_pebble.exe *)
+     PEBBLE=https://localhost:14000/dir PEBBLE_NAME=host.docker.internal dune exec test/certificates/with_pebble.exe *)
 
 let from_environment name ~otherwise = Option.value (Sys.getenv_opt name) ~default:otherwise
 

@@ -1,0 +1,50 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, ocaml: "5.4" }
+          - { os: macos-latest, ocaml: "5.5" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      # these machines are slow, and share what they have
+      HUNT_SLOWNESS: 4
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: ${{ matrix.ocaml }}
+      # until opam has it
+      - run: opam pin add --no-action hunt.0.1.3 https://github.com/fennec-ml/hunt.git#0.1.3
+      - run: opam install . --deps-only --with-test --with-doc
+      - run: opam exec -- dune build @default @runtest @doc
+      - run: opam exec -- sh test/installed.sh
+
+  lower-bounds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HUNT_SLOWNESS: 4
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.2.0"
+      # exactly the versions the package names as the lowest, and built as opam does it for whoever does not ask for the tests
+      - run: |
+          sed -nE 's/^  "([^"]+)" \{>= "([^"]+)"\}$/\1.\2/p' paw.opam | grep -vE '^(ocaml|dune)\.' | xargs opam install dune.3.17.2
+          opam exec -- dune build -p paw @install
+      - run: opam pin add hunt.0.1.3 https://github.com/fennec-ml/hunt.git#0.1.3
+      - run: opam exec -- dune build @default @runtest

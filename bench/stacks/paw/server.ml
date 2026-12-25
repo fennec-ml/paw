@@ -1,10 +1,10 @@
-(* paw benchmark server — the shared contract, written in the idiomatic flat-pipe DX.
-   Run in production mode on all cores: PAW_ENV=production PAW_PORT=8080 ./server.exe *)
+(* As somebody would write it. Without PAW_ENV=production it runs on one core. *)
+
 let () =
   Paw.serve
     [
       Paw.endpoint ()
-      |> Paw.get "/plaintext" (fun c -> Paw.text "Hello, World!" c)
-      |> Paw.get "/json" (fun c -> Paw.json {|{"message":"Hello, World!"}|} c)
-      |> Paw.get "/user/:id" (fun c -> Paw.text (Option.value (Paw.param c "id") ~default:"") c);
+      |> Paw.get "/plaintext" (Paw.text "Hello, World!")
+      |> Paw.get "/json" (Paw.json {|{"message":"Hello, World!"}|})
+      |> Paw.get "/user/:id" (fun c -> Paw.text (Paw.segment c "id") c);
     ]

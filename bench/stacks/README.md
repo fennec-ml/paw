@@ -1,107 +1,41 @@
-# paw — cross-stack HTTP benchmark
+# Beside other servers
 
-An honest, apples-to-apples comparison of fennec-**paw** against the idiomatic
-"return a small response" path of four other stacks. Each server is a small,
-self-contained subrepo using that stack's *typical real-world* choice:
+Five servers that do the same, each as somebody would write it in its language, and on all cores:
 
-| stack | choice | why |
-|---|---|---|
-| **Go** | `net/http` + `http.ServeMux` (1.22 method patterns) | compiled + GC + multicore, stdlib — the fair "capped" baseline |
-| **Rust** | `actix-web` | the extreme-speed case |
-| **Elixir** | `Plug` + `Bandit` | the small composable building block paw's model came from |
-| **Node** | `Fastify` + `cluster` | the popular lean choice, clustered to use all cores |
-| **paw** | `paw` (`Paw.serve`) | this repo |
+| | |
+|---|---|
+| Go | `net/http` |
+| Rust | `actix-web` |
+| Elixir | `Plug` on `Bandit` |
+| Node.js | `Fastify`, with one process for each core |
+| paw | `Paw.serve` |
 
-## The shared contract (every server implements exactly this)
-
-| route | status | content-type | body |
-|---|---|---|---|
-| `GET /plaintext` | 200 | `text/plain` | `Hello, World!` |
-| `GET /json` | 200 | `application/json` | `{"message":"Hello, World!"}` |
-| `GET /user/{id}` | 200 | `text/plain` | the `id` path segment |
-
-`/json` returns a *fixed* string (this measures the framework's dispatch +
-response path, not JSON-serialization-library speed, which varies wildly and
-isn't what we're comparing). `/user/{id}` exercises routing + path-param capture.
-
-## Fairness rules
-
-- **Same machine, same load client, same parameters, one server at a time** on
-  `127.0.0.1:8080`. The client (`wrk`) and server share the 10 cores, identically
-  for every stack — so the **relative** ranking is fair (absolute numbers would be
-  higher with a dedicated load box).
-- **Production builds, all cores:** Go (`go build`, GOMAXPROCS=NCPU), Rust
-  (`--release`, workers=NCPU), Elixir (`MIX_ENV=prod`, BEAM schedulers=NCPU),
-  Node (`cluster`, workers=NCPU), paw (`--profile release`, `PAW_ENV=production`).
-- **No request logging** anywhere (it dominates throughput).
-- **Keep-alive on** (wrk default).
-- **Caveat — paw does more per response.** paw's pipeline computes an ETag and a
-  `Vary` and negotiates compression on every response; the others do not by
-  default. So paw is doing strictly more work for the same bytes — a conservative
-  comparison. (This may itself argue for making the ETag opt-in.)
-
-## Run
+They answer `/plaintext` with `Hello, World!`, `/json` with a fixed piece of JSON, and `/user/:id` with the id. None of them has a log. Paw makes an `ETag` for each answer besides, as it does by
+itself.
 
 ```sh
-./run.sh           # builds each, benchmarks all three routes, prints a table
+bash run.sh                             # all of them, with wrk and a small program in Go for HTTP/2
+SECONDS_EACH=2 bash run.sh paw go       # these two, and quickly
 ```
 
-Build artifacts (`target/`, `node_modules/`, `deps/`, `_build/`, the Go binary)
-are git-ignored.
+The first time, this gets the packages of the others from crates.io, npm and hex. `BUILD=no` takes what is built already and asks nobody.
 
 ## Results
 
-Measured on a 10-core arm64 Mac (Apple Silicon), `wrk -t4 -c256`. The load client
-and the servers share the same 10 cores, so **absolute numbers are machine-capped
-and bounce ±~15% run-to-run** (thermal + co-resident client). Read this as *tiers*,
-not precise figures — the rankings are stable across runs.
+Requests per second on an Apple M5 with ten cores, in December 2026, each measured for two seconds:
 
-| stack | /plaintext | /json | 11-header¹ | /plaintext ×16 (pipelined) |
-|---|--:|--:|--:|--:|
-| rust (actix) | ~180k | ~179k | ~177k | **~2.4M** |
-| go (net/http) | ~178k | ~175k | ~169k | ~410k |
-| node (Fastify×cluster) | ~170k | ~160k | ~165k | ~428k |
-| elixir (Plug/Bandit) | ~148k | ~150k | ~129k | ~260k |
-| **paw (paw)** | **~144–164k** | **~150k** | **~148–165k** | **~1.33–1.45M** |
+| | plaintext | json | as a browser asks | 16 at once on a connection | HTTP/2, 100 at once |
+|---|--:|--:|--:|--:|--:|
+| Rust | 117 000 | 140 000 | 133 000 | 1 745 000 | 905 000 |
+| paw | 102 000 | 112 000 | 112 000 | 963 000 | 938 000 |
+| Go | 122 000 | 123 000 | 113 000 | 311 000 | 201 000 |
+| Node.js | 110 000 | 123 000 | 116 000 | 293 000 | |
+| Elixir | 108 000 | 108 000 | 86 000 | 180 000 | 98 000 |
 
-¹ a realistic browser-shaped request (~11 headers — cookies, user-agent, accept, …),
-where real per-header parse cost lives; the 1-header `/plaintext` hides it.
+The load runs on the same ten cores, and other programs did, too. From one round to the next a number changes by a tenth, and sometimes by more.
 
-(paw is benchmarked last, when the machine is hottest, so its per-request figures
-read ~10–15% low in-suite vs isolated — e.g. 11-header is ~148k in-suite, ~165k
-isolated. The pipelined figure is large enough to be robust to that.)
-
-**Two things are being measured.** *Per-request* (no pipelining) is the realistic
-request/response pattern; on loopback it is dominated by kernel syscalls + the
-co-resident client, so every modern stack clusters together. *Pipelined ×16*
-amortizes the syscalls and exposes each framework's own ceiling.
-
-**Reading it honestly:**
-
-- **Pipelined — paw is between Go/Node and Rust, ~3× the others.** This is the
-  framework's own ceiling (syscalls amortized). paw reaches ~1.3–1.44M req/s vs
-  Go/Node's ~380–430k — **3× faster** — with only Rust ahead. This is the real
-  proof: as a *framework*, paw's routing + response path is far faster than Go's or
-  Node's; it was the per-request Eio timers (now off the hot path) that hid it.
-- **On realistic (11-header) traffic, paw is ≈ Go/Node and clearly above Elixir**
-  — *while doing strictly more per response* (ETag + Vary + compression
-  negotiation the others skip). The hand-crafted zero-copy C parser
-  (`http/http_parse_stubs.c`) is why: it scans the head with no per-header
-  allocation, so paw doesn't degrade as headers pile up (the OCaml line-by-line
-  parser dropped to ~153k on the same request; the C parser holds ~165k).
-- **`/plaintext` (1 header) is OS-syscall-floored** — 1 read + 1 write/request on
-  loopback — so every stack clusters there; that synthetic number isn't the
-  framework. Measured: a *bare* Eio server (no paw — just read-head + fixed reply)
-  hits the **same** ~160k floor as full paw, so paw adds ≈ zero overhead to Eio's
-  per-request IO; the floor is Eio's effect-based IO on the posix/kqueue backend
-  (~90% of Go's netpoller). A synchronous write path was tried vs Eio's background
-  flusher and is a wash — Eio's fibers are cheap; we are not holding it wrong. On
-  Linux, Eio's io_uring backend batches submissions and should lift this floor for
-  free — a runtime-level win, not a framework change.
-- **Pure framework cost** (`examples/paw_bench`, in-process, no socket): paw
-  finalizes a full small request in ~290 ns ≈ 3.4M req/s of framework work.
-
-Bottom line: as a framework, paw **surpasses Go and Node** (3× pipelined), matches
-them on realistic traffic, and trails only Rust — while carrying more batteries.
-The one C hot path (the request-head parser) is the deliberate "close to metal"
-cheat that keeps the per-header cost off the table; everything else is idiomatic OCaml.
+- In the first three columns each request is a packet of its own there and back, and the system needs most of the time for that. So all are close to each other. Paw is a
+  little behind Go there: Eio waits for sockets with `poll` on macOS, which costs more the more connections there are.
+- With many requests in one packet what a server does by itself counts. Paw does three times as many as Go, and with HTTP/2 four times. Rust does nearly twice as many as paw with
+  HTTP/1, and as many with HTTP/2.
+- Nothing here was measured on Linux, where Eio uses `io_uring`.

@@ -1,21 +1,15 @@
-# paw_bench — paw micro-benchmarks
+# Benchmarks
 
-The per-request hot path, measured apples-to-apples. Pure in-memory (no sockets), so
-numbers are stable run-to-run and isolate the framework's own cost.
+What paw itself does with a request, without a socket, so that the numbers are nearly the same each time:
 
 ```sh
-dune exec examples/paw_bench/bench.exe
+dune exec --release bench/bench.exe
 ```
 
-Each line reports:
+It prints the time for each step and how many bytes it allocates. The bytes count as much as the time: all cores stop together when one of them has to tidy up. Compare only
+with another run on the same machine, a moment before or after.
 
-- **ns/op** — wall-clock nanoseconds: single-request latency.
-- **B/op** — bytes allocated per op. This is the metric to watch: OCaml 5's GC is a
-  cross-domain bottleneck, so fewer allocations means both faster single requests
-  *and* better multicore throughput (less GC, less contention across worker domains).
+On an Apple M5 a request for a short text takes 240 ns from its route to the finished answer, and reading it takes 100 to 300 ns before that. Which of 300 routes with parameters
+it is takes 190 ns. Eight paws around the handler, for security headers, ids and the like, add 100 ns.
 
-The suite covers request parsing, host + route dispatch, response finalization
-(ETag / compression / Date / Content-Length), and the end-to-end logical request
-(route → handler → finalize, minus the socket write).
-
-Keep `bench.ml` stable across runs so before/after diffs stay comparable.
+[stacks](stacks) compares paw with servers in other languages.
