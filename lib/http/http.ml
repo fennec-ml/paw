@@ -1,6 +1,4 @@
-(* Portable HTTP request/response — pure (Stdlib only), so the same types are
-   shared by the native Eio server and (later) the Melange client router. No Eio,
-   no cohttp here: this layer is just data + helpers. *)
+(* A request and an answer, and how what is in them is written. *)
 
 type meth = GET | POST | PUT | DELETE | PATCH | HEAD | OPTIONS | Other of string
 
@@ -18,8 +16,7 @@ let string_of_meth = function
   | GET -> "GET" | POST -> "POST" | PUT -> "PUT" | DELETE -> "DELETE"
   | PATCH -> "PATCH" | HEAD -> "HEAD" | OPTIONS -> "OPTIONS" | Other s -> s
 
-(* The standard reason phrase for a status code. An unknown code yields "" — which
-   is a legal (empty) reason phrase — rather than a wrong one. *)
+(* a status that is not here has none, which is allowed *)
 let reason_phrase = function
   | 100 -> "Continue" | 101 -> "Switching Protocols"
   | 200 -> "OK" | 201 -> "Created" | 202 -> "Accepted"
@@ -57,10 +54,7 @@ type request = {
   version : string;           (* "HTTP/1.1" etc. *)
 }
 
-(* Build a request; the connection metadata defaults sensibly so tests (and a future
-   client) need only the essentials. *)
-let make_request ?(query_string = "") ?(headers = []) ?(body = "") ?(host = "")
-    ?(scheme = "http") ?(remote_ip = None) ?(version = "HTTP/1.1") ~meth ~path () : request =
+let make_request ?(query_string = "") ?(headers = []) ?(body = "") ?(host = "") ?(scheme = "http") ?(remote_ip = None) ?(version = "HTTP/1.1") ~meth ~path () =
   { meth; path = Paw_path.plain path; raw_path = path; query_string; headers; body; host; scheme; remote_ip; version }
 
 type response = { status : int; headers : (string * string) list; body : string }
@@ -78,22 +72,15 @@ let utf_8 = Paw_path.utf_8
 
 let percent_encode = Paw_path.encode
 
-(* parse "a=1&b=two+words" into percent-decoded pairs *)
 let encode_query pairs = String.concat "&" (List.map (fun (name, value) -> percent_encode name ^ "=" ^ percent_encode value) pairs)
 
-let parse_query (q : string) : (string * string) list =
-  if q = "" then []
-  else
-    String.split_on_char '&' q
-    |> List.filter_map (fun kv ->
-           if kv = "" then None
-           else
-             match String.index_opt kv '=' with
-             | Some i ->
-               Some
-                 ( percent_decode (String.sub kv 0 i),
-                   percent_decode (String.sub kv (i + 1) (String.length kv - i - 1)) )
-             | None -> Some (percent_decode kv, ""))
+let parse_query query =
+  let pair text =
+    match String.index_opt text '=' with
+    | Some i -> (percent_decode (String.sub text 0 i), percent_decode (String.sub text (i + 1) (String.length text - i - 1)))
+    | None -> (percent_decode text, "")
+  in
+  if query = "" then [] else List.filter_map (fun text -> if text = "" then None else Some (pair text)) (String.split_on_char '&' query)
 
 (* The target of a request line: a path and a query, or a whole address, with which a proxy is asked and which a server has to
    understand, too (RFC 9112, 3.2.2). The host in it counts then, and not the one of the header. *)

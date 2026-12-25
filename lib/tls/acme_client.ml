@@ -1,144 +1,17 @@
-(* ACME v2 (RFC 8555) client over Eio — no Lwt. The JWS/JWK is hand-ASSEMBLED (base64url + JSON +
-   concat), but the CRYPTOGRAPHY is the audited pure-OCaml stack: x509 / mirage-crypto for the RSA
-   account key + RS256 signing + the CSR, digestif for SHA-256, base64 for base64url. The protocol
-   is driven over {!Client}. The JWK + thumbprint encoding (the one fiddly bit) is pinned to
-   known vectors in the tests, so it is provably spec-correct without a live server. *)
+(* An order of a certificate from its beginning to its end (RFC 8555). What is signed is put together here; the cryptography is that of
+   mirage-crypto and x509. *)
 
-(* A minimal, self-contained JSON reader (RFC 8259) — paw stays dependency-free (NO yojson),
-   so a production server linking it never carries JSON-library weight. ACME only ever reads a handful
-   of string / list / object fields, but the reader parses the FULL grammar (escapes incl. \uXXXX +
-   surrogate pairs, numbers, nesting) so it can never misread a well-formed response. The fields we
-   read are ASCII (status keywords, URLs, tokens); errors are surfaced from the raw response body. *)
-module Json = struct
-  type t = Null | Bool of bool | Num of string | Str of string | List of t list | Assoc of (string * t) list
-
-  exception Error of string
-
-  (* append code point [cp] as UTF-8 (handles the full range; surrogate pairs are combined by caller) *)
-  let add_utf8 buf cp =
-    if cp < 0x80 then Buffer.add_char buf (Char.chr cp)
-    else if cp < 0x800 then (Buffer.add_char buf (Char.chr (0xC0 lor (cp lsr 6))); Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3F))))
-    else if cp < 0x10000 then (Buffer.add_char buf (Char.chr (0xE0 lor (cp lsr 12))); Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 6) land 0x3F))); Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3F))))
-    else (Buffer.add_char buf (Char.chr (0xF0 lor (cp lsr 18))); Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 12) land 0x3F))); Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 6) land 0x3F))); Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3F))))
-
-  let parse (s : string) : t =
-    let n = String.length s in
-    let pos = ref 0 in
-    let fail msg = raise (Error msg) in
-    let peek () = if !pos < n then s.[!pos] else '\000' (* a raw NUL never appears in valid JSON (control chars are escaped), so it is a safe EOF sentinel *) in
-    let skip_ws () = while !pos < n && (match s.[!pos] with ' ' | '\t' | '\n' | '\r' -> true | _ -> false) do incr pos done in
-    let expect c = if peek () = c then incr pos else fail (Printf.sprintf "expected '%c'" c) in
-    let hex4 () =
-      if !pos + 4 > n then fail "bad \\u escape";
-      let v = try int_of_string ("0x" ^ String.sub s !pos 4) with _ -> fail "bad \\u escape" in
-      pos := !pos + 4;
-      v
-    in
-    let parse_string () =
-      expect '"';
-      let buf = Buffer.create 16 in
-      let rec go () =
-        if !pos >= n then fail "unterminated string";
-        let c = s.[!pos] in
-        incr pos;
-        match c with
-        | '"' -> Buffer.contents buf
-        | '\\' -> (
-          if !pos >= n then fail "bad escape";
-          let e = s.[!pos] in
-          incr pos;
-          (match e with
-          | '"' -> Buffer.add_char buf '"'
-          | '\\' -> Buffer.add_char buf '\\'
-          | '/' -> Buffer.add_char buf '/'
-          | 'b' -> Buffer.add_char buf '\b'
-          | 'f' -> Buffer.add_char buf '\012'
-          | 'n' -> Buffer.add_char buf '\n'
-          | 'r' -> Buffer.add_char buf '\r'
-          | 't' -> Buffer.add_char buf '\t'
-          | 'u' ->
-            let hi = hex4 () in
-            if hi >= 0xD800 && hi <= 0xDBFF && !pos + 1 < n && s.[!pos] = '\\' && s.[!pos + 1] = 'u' then (
-              pos := !pos + 2;
-              let lo = hex4 () in
-              add_utf8 buf (0x10000 + ((hi - 0xD800) lsl 10) + (lo - 0xDC00)))
-            else add_utf8 buf hi
-          | _ -> fail "bad escape");
-          go ())
-        | _ -> Buffer.add_char buf c; go ()
-      in
-      go ()
-    in
-    let expect_lit lit v =
-      let l = String.length lit in
-      if !pos + l <= n && String.sub s !pos l = lit then (pos := !pos + l; v) else fail ("expected " ^ lit)
-    in
-    let parse_number () =
-      let start = !pos in
-      if peek () = '-' then incr pos;
-      while !pos < n && (match s.[!pos] with '0' .. '9' | '.' | 'e' | 'E' | '+' | '-' -> true | _ -> false) do incr pos done;
-      Num (String.sub s start (!pos - start))
-    in
-    let rec parse_value () =
-      skip_ws ();
-      match peek () with
-      | '"' -> Str (parse_string ())
-      | '{' -> parse_object ()
-      | '[' -> parse_array ()
-      | 't' -> expect_lit "true" (Bool true)
-      | 'f' -> expect_lit "false" (Bool false)
-      | 'n' -> expect_lit "null" Null
-      | '-' | '0' .. '9' -> parse_number ()
-      | _ -> fail "unexpected token"
-    and parse_object () =
-      expect '{';
-      skip_ws ();
-      if peek () = '}' then (incr pos; Assoc [])
-      else
-        let rec members acc =
-          skip_ws ();
-          let k = parse_string () in
-          skip_ws ();
-          expect ':';
-          let v = parse_value () in
-          skip_ws ();
-          match peek () with ',' -> incr pos; members ((k, v) :: acc) | '}' -> incr pos; Assoc (List.rev ((k, v) :: acc)) | _ -> fail "expected ',' or '}'"
-        in
-        members []
-    and parse_array () =
-      expect '[';
-      skip_ws ();
-      if peek () = ']' then (incr pos; List [])
-      else
-        let rec elems acc =
-          let v = parse_value () in
-          skip_ws ();
-          match peek () with ',' -> incr pos; elems (v :: acc) | ']' -> incr pos; List (List.rev (v :: acc)) | _ -> fail "expected ',' or ']'"
-        in
-        elems []
-    in
-    let v = parse_value () in
-    skip_ws ();
-    v
-
-  let member k = function Assoc l -> List.assoc_opt k l | _ -> None
-  let to_string_opt = function Str s -> Some s | _ -> None
-  let to_list_opt = function List l -> Some l | _ -> None
-end
-
-(* base64url (no padding) + SHA-256 *)
 let b64url s = Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet s
 let sha256 s = Digestif.SHA256.(to_raw_string (digest_string s))
 
-(* big-endian, minimal-length unsigned octets of a positive Z (RFC 7518 "base64url-uint") *)
-let z_octets (z : Z.t) : string =
+(* a number as RFC 7518 has it: its bytes, the highest one first, and no more than it needs *)
+let z_octets z =
   let len = max 1 ((Z.numbits z + 7) / 8) in
   String.init len (fun i -> Char.chr (Z.to_int (Z.logand (Z.shift_right z (8 * (len - 1 - i))) (Z.of_int 0xff))))
 
-(* JWK + thumbprint (RSA account key) *)
-let rsa_pub key = match X509.Private_key.public key with `RSA pub -> pub | _ -> failwith "acme: account key must be RSA"
+let rsa_pub key = match X509.Private_key.public key with `RSA pub -> pub | _ -> failwith "the key of an account has to be one of RSA"
 
-(* canonical JWK JSON — RFC 7638: members lexicographically ordered (e, kty, n), no whitespace *)
+(* The public key of the account. The thumbprint is made of these very letters, so their order counts (RFC 7638). *)
 let jwk_json key =
   let pub = rsa_pub key in
   Printf.sprintf {|{"e":"%s","kty":"RSA","n":"%s"}|}
@@ -147,11 +20,10 @@ let jwk_json key =
 
 let thumbprint key = b64url (sha256 (jwk_json key))
 
-(* JWS (RS256 = RSASSA-PKCS1-v1_5 + SHA-256; raw signature, no DER) *)
 let sign_rs256 key input =
   match X509.Private_key.sign `SHA256 ~scheme:`RSA_PKCS1 key (`Message input) with
   | Ok s -> b64url s
-  | Error (`Msg m) -> failwith ("acme: JWS signing — " ^ m)
+  | Error (`Msg m) -> failwith ("the request cannot be signed: " ^ m)
 
 let jws ~key ~auth ~nonce ~url ~payload =
   let header =
@@ -190,18 +62,18 @@ let failure = function Stopped failure -> failure | e -> { why = in_words e; che
 
 (* what it answers *)
 
-let str j k = Option.bind (Json.member k j) Json.to_string_opt
-let list j k = match Option.bind (Json.member k j) Json.to_list_opt with Some l -> l | None -> []
+let str j k = Option.bind (Json.member k j) Json.string
+let list j k = Option.fold (Json.member k j) ~none:[] ~some:Json.list
 let must j k = match str j k with Some v -> v | None -> stop "the answer of the authority has no %s" k
 
 let parse (answer : Client.response) =
-  try Json.parse answer.body with Json.Error _ -> stop "the authority answered %d, and what it said is no JSON" answer.status
+  try Json.parse answer.body with Json.Wrong -> stop "the authority answered %d, and what it said is no JSON" answer.status
 
 (* RFC 7807: the kind of a problem, and in words what it is *)
 let problem (answer : Client.response) =
   match Json.parse answer.body with
   | json -> (Option.value (str json "type") ~default:"", Option.value (str json "detail") ~default:(Printf.sprintf "it answered %d" answer.status))
-  | exception Json.Error _ -> ("", Printf.sprintf "it answered %d" answer.status)
+  | exception Json.Wrong -> ("", Printf.sprintf "it answered %d" answer.status)
 
 (* a number of seconds, or a date *)
 let retry_after ~now (answer : Client.response) =
@@ -277,7 +149,7 @@ let obtain ~net ~clock ?authenticator ?dns ~directory ~account_key ?email ~show 
     account := Some (where made);
     let ordered = post (must directory "newOrder") ~payload:(Printf.sprintf {|{"identifiers":[{"type":"dns","value":"%s"}]}|} name) in
     let order = parse ordered in
-    List.iter prove (List.filter_map Json.to_string_opt (list order "authorizations"));
+    List.iter prove (List.filter_map Json.string (list order "authorizations"));
     (* A new connection costs less than half of what it does with RSA, and every client that speaks TLS 1.2 knows this curve. *)
     let key = X509.Private_key.generate `P256 in
     ignore (post (must order "finalize") ~payload:(Printf.sprintf {|{"csr":"%s"}|} (signing_request key name)));

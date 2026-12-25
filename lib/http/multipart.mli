@@ -1,6 +1,4 @@
-(** multipart/form-data parsing (RFC 7578) — pure. Splits a request body into parts,
-    each with its field name, optional filename (for uploads), content type, and raw
-    payload.
+(** Forms with files in them, [multipart/form-data] (RFC 7578). In a handler there are {!Conn.file} and {!Conn.each_part}.
 
     {[
       let files content_type body =
@@ -12,15 +10,13 @@
 (** A {!part} whose bytes are still on their way. *)
 type incoming = { name : string; filename : string option; content_type : string; body : Body.source }
 
-(** One part of a [multipart/form-data] body: the form field name, an optional filename
-    (for uploaded files), the part's content type, and its raw payload bytes. *)
 type part = {
-  name : string;             (** the form field name *)
+  name : string;  (** of the field *)
   filename : string option;
-      (** Present for file parts: the last name of what the client has said, so that no folder is in it; [""] if the form had
-          no file. It is a visitor's text all the same, and two files can have the same one. *)
-  content_type : string;     (** the part's content type (default ["text/plain"]) *)
-  data : string;             (** the raw payload bytes *)
+      (** Of a file: the last name of what the client has said, so that no folder is in it; [""] if none was chosen. It is a visitor's text all the
+          same, and two files can have the same one. *)
+  content_type : string;  (** as the client says, and else ["text/plain"] *)
+  data : string;
 }
 
 (** Whether a body with this [Content-Type] is a form in parts. *)

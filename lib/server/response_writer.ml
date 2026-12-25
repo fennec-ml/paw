@@ -1,11 +1,8 @@
 (* Puts an answer on the wire as HTTP/1 has it. *)
 
-(* the bytes go directly to the buffer — no per-line Printf.sprintf allocation *)
 let put = Eio.Buf_write.string
 
-(* defang CR/LF in a header value so no paw can split the response by reflecting client
-   input into a header (header injection / response splitting). The common case has no
-   control byte, so we only allocate when one is present. *)
+(* What a visitor has written may be in a header. With a line break in it, it could say other headers, or an answer of its own. *)
 let harmless v =
   let ends c = c = '\r' || c = '\n' || c = '\000' in
   if String.exists ends v then String.map (fun c -> if ends c then ' ' else c) v

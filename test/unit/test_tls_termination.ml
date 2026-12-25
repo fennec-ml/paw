@@ -35,7 +35,7 @@ R3Ya8OtCk/wbe5qcqjjntJrN
 |}
 
 let%test "a certificate and its key come from files; of several pairs each host gets its own" =
-  ensure_rng ();
+  Lazy.force random;
   let dir = Filename.temp_dir "paw_tls_" "" in
   let file name text =
     let path = Filename.concat dir name in
@@ -78,7 +78,7 @@ let agreed_ server client =
   match Tls.Engine.epoch one with Ok epoch -> epoch.ciphersuite | Error () -> failwith "they did not come to an end"
 
 let%test "a server decides what a connection is encrypted with, for each kind of key and each version" =
-  ensure_rng ();
+  Lazy.force random;
   let pair key = server_of_chains [ ([ sign_itself ~hosts:[ "localhost" ] key ], key) ] in
   let rsa = pair (Result.get_ok (X509.Private_key.decode_pem test_key_pem)) and curve = pair (X509.Private_key.generate `P256) in
   let client version = Result.get_ok (Tls.Config.client ~authenticator:(fun ?ip:_ ~host:_ _ -> Ok None) ~version ~ciphers:(List.rev Tls_ciphers.ours) ()) in

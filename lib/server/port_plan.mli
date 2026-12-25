@@ -1,5 +1,5 @@
-(** Deterministic dev port allocation from a single base. The gateway (prod-identical Host router)
-    is at the base; endpoint i (declaration order) is at base+1+i.
+(** Which port is whose in development. At the first one the endpoints share a door, as in production, and each has one more behind it for
+    itself, since [localhost] is only one host.
 
     {[
       match Port_plan.of_base ~base:8020 ~count:2 with
@@ -7,18 +7,14 @@
       | Error why -> prerr_endline why
     ]} *)
 
-(** An allocated port plan: the gateway port and a contiguous block of per-endpoint ports. *)
 type t
 
-(** [of_base ~base ~count] for [count] endpoints. [Error msg] if [base] is out of range (1..65535)
-    or the block [base .. base+count] would run past 65535. *)
+(** An [Error] says in a sentence why there is no room for so many. *)
 val of_base : base:int -> count:int -> (t, string) result
 
-(** The gateway port — where the prod-identical Host router listens in dev (= [base]). *)
 val gateway : t -> int
 
-(** The forced convenience port for endpoint [index] (0-based, declaration order) = [base+1+index]. *)
+(** Counted from 0, in the order in which they were declared. *)
 val endpoint_port : t -> index:int -> int
 
-(** The endpoint count this plan was built for. *)
 val count : t -> int

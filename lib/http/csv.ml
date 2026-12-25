@@ -1,6 +1,4 @@
-(* See csv.mli. One pass over the bytes: a cell is either quoted (["…"], [""] an escaped quote, separators
-   and line breaks literal inside) or plain (up to the next separator or line break). Rows remember the
-   physical line they start on, so a verdict can say "line 7" even after a cell that spans lines. *)
+(* Tables as spreadsheets write them, read in one go. A row knows on which line it begins, also behind a cell that has several. *)
 
 type error = { line : int; msg : string }
 type record = { line : int; cells : (string * string) list }
@@ -11,8 +9,7 @@ let content_type = "text/csv; charset=utf-8"
 let strip_bom s =
   if String.length s >= 3 && String.sub s 0 3 = bom then String.sub s 3 (String.length s - 3) else s
 
-(* a spreadsheet formula a cell could smuggle: = @ or a leading tab/CR, or + - that isn't a number (-5 and
-   +3.2 are data) *)
+(* what a spreadsheet would run, and not show *)
 let formula v =
   String.length v > 0
   && (match v.[0] with
@@ -20,8 +17,8 @@ let formula v =
       | '+' | '-' -> Float.of_string_opt v = None
       | _ -> false)
 
-(* guarded: a formula behind any number of guard quotes. [neutralize] adds one quote exactly to these,
-   [restore] removes one exactly from these — so the two are inverse on every string *)
+(* A formula, or one behind apostrophes. [to_string] puts one before exactly these, and [restore] takes one from exactly these, so each undoes the
+   other for any text. *)
 let guarded v =
   let n = String.length v in
   let rec quotes i = if i < n && v.[i] = '\'' then quotes (i + 1) else i in
@@ -30,8 +27,7 @@ let guarded v =
 
 let restore v = if String.length v > 0 && v.[0] = '\'' && guarded v then String.sub v 1 (String.length v - 1) else v
 
-(* every row with the line it starts on *)
-let rows_with_lines ~sep s : ((int * string list) list, error) result =
+let rows_with_lines ~sep s =
   let s = strip_bom s in
   let n = String.length s in
   let rows = ref [] and cells = ref [] and cell = Buffer.create 64 in
@@ -43,7 +39,7 @@ let rows_with_lines ~sep s : ((int * string list) list, error) result =
     cells := [];
     started := false
   in
-  (* a line break at [i] (CRLF counts once): the index after it *)
+  (* where it goes on behind the one that is here *)
   let after_break i = if s.[i] = '\r' && i + 1 < n && s.[i + 1] = '\n' then i + 2 else i + 1 in
   let rec plain i =
     if i >= n then Ok ()
@@ -63,7 +59,7 @@ let rows_with_lines ~sep s : ((int * string list) list, error) result =
     else
       match s.[i] with
       | '"' when i + 1 < n && s.[i + 1] = '"' -> Buffer.add_char cell '"'; quoted ~opened (i + 2)
-      | '"' -> plain (i + 1) (* the closing quote; anything after it up to the separator is kept *)
+      | '"' -> plain (i + 1) (* what stands behind the quote still belongs to the cell *)
       | ('\r' | '\n') as c ->
         let next = after_break i in
         Buffer.add_string cell (if c = '\r' && next = i + 2 then "\r\n" else String.make 1 c);
@@ -74,7 +70,7 @@ let rows_with_lines ~sep s : ((int * string list) list, error) result =
   match cell_start 0 with
   | Error e -> Error e
   | Ok () ->
-    (* a final row without a line break; a document ending in a line break has no extra empty row *)
+    (* the last line may end without a line break *)
     if !started || Buffer.length cell > 0 || !cells <> [] then end_row ();
     Ok (List.rev !rows)
 

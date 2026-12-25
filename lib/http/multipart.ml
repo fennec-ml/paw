@@ -1,16 +1,8 @@
-(* multipart/form-data parsing (RFC 7578) — pure. A request body of this type is a
-   sequence of parts separated by a boundary; each part has its own headers
-   (Content-Disposition gives the field [name] and, for files, a [filename]) and a
-   raw payload. Used for HTML form submissions that include file uploads. *)
+(* Forms with files in them: parts with a line between them that is in none of them, and each with headers of its own (RFC 7578). *)
 
 type incoming = { name : string; filename : string option; content_type : string; body : Body.source }
 
-type part = {
-  name : string;             (* the form field name *)
-  filename : string option;  (* present for file parts *)
-  content_type : string;     (* the part's Content-Type (default text/plain) *)
-  data : string;             (* the raw payload bytes *)
-}
+type part = { name : string; filename : string option; content_type : string; data : string }
 
 (* Where [sep] begins in [s]: at [from] or later, and at its end no further than [until]. *)
 let find s sep ~from ~until =

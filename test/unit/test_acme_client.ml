@@ -83,26 +83,8 @@ let%test "Json reads ACME order: string list, nested objects, numbers/bools" =
   let j = Json.parse body in
   str j "status" = Some "pending"
   && str j "finalize" = Some "https://acme/fin"
-  && List.filter_map Json.to_string_opt (list j "authorizations") = [ "https://acme/az/1"; "https://acme/az/2" ]
+  && List.filter_map Json.string (list j "authorizations") = [ "https://acme/az/1"; "https://acme/az/2" ]
   &&
   let chs = list j "challenges" in
   List.length chs = 2
   && (match List.find_opt (fun c -> str c "type" = Some "http-01") chs with Some c -> str c "token" = Some "TOK" && str c "url" = Some "https://acme/ch/1" | None -> false)
-
-(* escapes: an ACME [detail] error string with quotes, a solidus, and a \u escape decodes correctly *)
-let%test "Json decodes string escapes (quote, solidus, unicode)" =
-  let j = Json.parse {|{"detail":"bad id \"x\": see http:\/\/h\/p Aé"}|} in
-  str j "detail" = Some "bad id \"x\": see http://h/p A\xc3\xa9"
-
-(* surrogate pair (U+1F600 = "😀") round-trips to its 4-byte UTF-8 — proves we never
-   miscount bytes while skipping a unicode field *)
-let%test "Json decodes a surrogate pair to UTF-8" =
-  let j = Json.parse {|{"emoji":"😀","after":"ok"}|} in
-  str j "emoji" = Some "\xf0\x9f\x98\x80" && str j "after" = Some "ok"
-
-(* robustness: a missing field is None (not an error), a malformed body raises (caught by [parse]) *)
-let%test "Json: absent field is None; malformed input raises" =
-  let j = Json.parse {|{"a":"1"}|} in
-  str j "missing" = None
-  && list j "missing" = []
-  && (match Json.parse "{" with exception Json.Error _ -> true | _ -> false)

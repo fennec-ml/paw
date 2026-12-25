@@ -1,27 +1,21 @@
-(** HTTP cookies (RFC 6265): pure parsing of the request [Cookie] header and
-    serialization of [Set-Cookie] response headers. Values are verbatim — any
-    encoding is the caller's choice.
+(** Cookies as they are written in headers. In a handler there are {!Conn.cookie} and {!Conn.set_cookie}.
 
     {[
-      let sid = List.assoc_opt "sid" (Cookie.parse_header "sid=abc; theme=dark")
-      let line = Cookie.to_set_cookie ~name:"sid" ~value:"abc" ~max_age:3600 ~secure:true ()
+      let id = List.assoc_opt "id" (Cookie.parse_header "id=abc; theme=dark")
+      let line = Cookie.to_set_cookie ~name:"id" ~value:"abc" ~max_age:3600 ~secure:true ()
     ]} *)
 
-(** The [SameSite] attribute. [None_] (wire value ["None"]) implies [Secure]. *)
+(** From where the browser sends it along: only from pages of the same site, also when somebody follows a link to it, or from everywhere, which is for
+    HTTPS alone. *)
 type same_site = Strict | Lax | None_
 
-(** Serialize to the wire value: [Strict] → ["Strict"], [Lax] → ["Lax"], [None_] → ["None"]. *)
 val same_site_to_string : same_site -> string
 
-(** Parse a request [Cookie] header value into [name=value] pairs (quotes stripped,
-    whitespace trimmed). *)
+(** What a browser sends as [Cookie]. *)
 val parse_header : string -> (string * string) list
 
-(** Serialize one [Set-Cookie] value. Raises [Invalid_argument] for a name or a value that would end before its end, which would let
-    whoever has written it say more of the cookie. [path] defaults to ["/"], [http_only] to [true],
-    [same_site] to [Lax]; [SameSite=None] forces [Secure]. [max_age] is in seconds;
-    [expires] is epoch seconds. This is the header serializer; to set a cookie on a response, use
-    {!Paw.set_cookie} (or {!Conn.set_cookie}) instead. *)
+(** What [Set-Cookie] says. Raises [Invalid_argument] for a name or a value that would end before its end, which would let whoever has written it say more
+    of the cookie. The parameters are those of {!Conn.set_cookie}. *)
 val to_set_cookie :
   name:string ->
   value:string ->

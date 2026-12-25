@@ -1,44 +1,18 @@
-(* Case-insensitive header operations over a plain assoc list. HTTP field names are
-   case-insensitive (RFC 9110 §5.1); we keep the simple [(name, value) list]
-   representation (header counts are small, so a list is cache-friendly and beats a
-   hashtable) but compare names without allocating a lowercased copy per lookup. *)
+(* Headers are a list, as there are few of them. Names are compared without making other ones of them. *)
 
 type t = (string * string) list
 
-(* allocation-free case-insensitive equality *)
-let ci_equal (a : string) (b : string) : bool =
+let ci_equal a b =
   let n = String.length a in
-  n = String.length b
-  &&
-  let rec go i =
-    i = n
-    || (Char.lowercase_ascii (String.unsafe_get a i) = Char.lowercase_ascii (String.unsafe_get b i)
-       && go (i + 1))
-  in
-  go 0
+  let rec same i = i = n || (Char.lowercase_ascii (String.unsafe_get a i) = Char.lowercase_ascii (String.unsafe_get b i) && same (i + 1)) in
+  n = String.length b && same 0
 
-(* the first value bound to [name] (the common case) *)
-let get (h : t) (name : string) : string option =
-  let rec go = function
-    | [] -> None
-    | (k, v) :: rest -> if ci_equal k name then Some v else go rest
-  in
-  go h
-
-(* every value bound to [name], in order — for repeatable fields (Set-Cookie, etc.) *)
-let get_all (h : t) (name : string) : string list =
-  List.filter_map (fun (k, v) -> if ci_equal k name then Some v else None) h
-
-let rec mem (h : t) (name : string) : bool = match h with [] -> false | (k, _) :: rest -> ci_equal k name || mem rest name
-
-(* remove every binding for [name] *)
-let delete (h : t) (name : string) : t = List.filter (fun (k, _) -> not (ci_equal k name)) h
-
-(* set [name] to a single [value], replacing any existing binding(s) *)
-let put (h : t) (name : string) (value : string) : t = (name, value) :: (if mem h name then delete h name else h)
-
-(* append a binding, keeping any existing one (for repeatable fields) *)
-let add (h : t) (name : string) (value : string) : t = h @ [ (name, value) ]
+let rec get headers name = match headers with [] -> None | (its, value) :: others -> if ci_equal its name then Some value else get others name
+let get_all headers name = List.filter_map (fun (its, value) -> if ci_equal its name then Some value else None) headers
+let rec mem headers name = match headers with [] -> false | (its, _) :: others -> ci_equal its name || mem others name
+let delete headers name = List.filter (fun (its, _) -> not (ci_equal its name)) headers
+let put headers name value = (name, value) :: (if mem headers name then delete headers name else headers)
+let add headers name value = headers @ [ (name, value) ]
 
 (* [text] has [token] between its commas. Parameters behind a semicolon count as part of it. *)
 let lists text token =

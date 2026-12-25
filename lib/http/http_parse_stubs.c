@@ -55,7 +55,7 @@ value paw_http_parse(value v_buf, value v_off, value v_len, value v_out, value v
   const intnat maxh = Long_val(v_maxh);
   intnat p = base, next;
 
-  /* ---- request line: METHOD SP TARGET SP VERSION CRLF ---- */
+  /* METHOD SP TARGET SP VERSION CRLF */
   intnat method_off = p;
   while (p < end && paw_is_token(b[p])) p++;
   if (p >= end) return Val_long(PAW_INCOMPLETE);
@@ -82,11 +82,11 @@ value paw_http_parse(value v_buf, value v_off, value v_len, value v_out, value v
   Field(v_out, 5) = Val_long(p - version_off);
   if ((p = paw_next_line(b, p, end)) < 0) return Val_long(p);
 
-  /* ---- headers: (NAME ":" OWS VALUE OWS CRLF)* CRLF ---- */
+  /* (NAME ":" OWS VALUE OWS CRLF)* CRLF */
   intnat nh = 0;
   for (;;) {
     if (p >= end) return Val_long(PAW_INCOMPLETE);
-    /* blank line terminates the head — record the header count, then return the head length */
+    /* the empty line at the end */
     if (b[p] == '\r') {
       if ((next = paw_next_line(b, p, end)) < 0) return Val_long(next);
       Field(v_out, 6) = Val_long(nh);
