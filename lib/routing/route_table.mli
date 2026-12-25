@@ -21,7 +21,7 @@ type t
 val build : route list -> t
 
 (** [conflicts routes] lists duplicate (method, exact path) declarations as human-readable messages
-    ([] when the run is clean) — for fail-at-boot validation by {!Fennec.serve} / {!Paw.serve}. *)
+    ([] when the run is clean) — for fail-at-boot validation by {!Paw.serve}. *)
 val conflicts : route list -> string list
 
 (** [dispatch t] is the route paw: run per request, it answers the matching route's handler or

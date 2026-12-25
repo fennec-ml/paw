@@ -112,7 +112,7 @@ val pipe_matched : Pipeline.t list -> t -> t
 val handler : t -> Pipeline.t
 
 (** Duplicate (method, exact path) route declarations anywhere in the endpoint, as human-readable
-    messages ([] when clean) — for fail-at-boot validation by {!Fennec.serve} / {!Paw.serve}. *)
+    messages ([] when clean) — for fail-at-boot validation by {!Paw.serve}. *)
 val conflicts : t -> string list
 
 (** The methods this endpoint declares for [path] (a static exact route, or a [:param]/[*splat]

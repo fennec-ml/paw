@@ -1,13 +1,10 @@
-(** The app's one signing secret: [FENNEC_SECRET] (legacy [FENNEC_ACCOUNTS_SECRET] still honoured).
+(** The app's one signing secret, from [PAW_SECRET].
 
     Production {b requires} it (at least 16 bytes, the same on every replica): {!base} raises
-    [Invalid_argument] naming the variable, so a paw built at startup fails the boot at once rather
-    than logging every user out on each deploy. In dev (bytecode, or [FENNEC_ENV=development]) an
-    unset secret is an ephemeral one, stable for the process; [fennec dev] exports a stable
-    per-project secret. {!Session.make} and {!Csrf.make} default to keys derived from it. *)
-
-(** ["FENNEC_SECRET"]. *)
-val env : string
+    [Invalid_argument] naming the variable, so the boot fails at once rather than that every user is logged out by each deploy. In
+    development ({!Setting.is_dev}) an unset secret is a random one, for as long as the process lasts. {!Session.make} and
+    {!Csrf.make} default to keys derived from it.
+    {[ let key = Paw.Secret.derive "download links" ]} *)
 
 (** The base secret, resolved once per process (see above for the rules). *)
 val base : unit -> string

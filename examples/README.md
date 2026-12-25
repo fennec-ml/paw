@@ -1,6 +1,6 @@
 # paw cookbook
 
-Standalone [`fennec-paw`](../../paw/README.md) services, simplest → enterprise. Each file is a complete program that links `fennec-paw` and the Eio entry point and **nothing else** — run any with `dune exec examples/paw_cookbook/<name>.exe`.
+Standalone [`paw`](../../paw/README.md) services, simplest → enterprise. Each file is a complete program that links `paw` and the Eio entry point and **nothing else** — run any with `dune exec examples/paw_cookbook/<name>.exe`.
 
 Every one is a small delta on the same shape: `Paw.serve [ endpoints ]`.
 
@@ -18,4 +18,4 @@ Every one is a small delta on the same shape: `Paw.serve [ endpoints ]`.
 
 Read top to bottom for a guided tour: start at the hello, add middleware, then state, then real-time, then multi-tenant routing, then TLS, then automatic certificates. The handler bodies are stubs — the routing, middleware, and serve wiring are the point.
 
-Testing HTTPS locally: run any server with `FENNEC_DEV_TLS=1` and `serve` terminates TLS on the dev port with a throwaway self-signed `localhost` cert — so Secure cookies, HSTS, and force-HTTPS behave exactly as in production, no cert files to manage (the browser warns on the self-signed cert; click through).
+Testing HTTPS locally: run any server with `PAW_DEV_TLS=1` and `serve` terminates TLS on the dev port with a throwaway self-signed `localhost` cert — so Secure cookies, HSTS, and force-HTTPS behave exactly as in production, no cert files to manage (the browser warns on the self-signed cert; click through).

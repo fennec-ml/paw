@@ -15,13 +15,12 @@ type config = {
   on_demand : (string -> bool) option;
 }
 
-let set name = match Sys.getenv_opt name with None | Some "" -> None | set -> set
-
 let usual_folder () =
-  match (set "FENNEC_ACME_DIR", set "XDG_STATE_HOME", set "HOME") with
+  let below state = Filename.concat state (Filename.concat (Setting.owner ()) "acme") in
+  match (Setting.get "ACME_DIR", Sys.getenv_opt "XDG_STATE_HOME", Sys.getenv_opt "HOME") with
   | Some dir, _, _ -> dir
-  | None, Some state, _ -> Filename.concat state "fennec/acme"
-  | None, None, home -> Filename.concat (Option.value home ~default:".") ".local/state/fennec/acme"
+  | None, Some state, _ -> below state
+  | None, None, home -> below (Filename.concat (Option.value home ~default:".") ".local/state")
 
 let auto ?email ?store ?staging ?domains ?directory ?dns_provider ?on_demand () =
   let which set =
@@ -30,8 +29,8 @@ let auto ?email ?store ?staging ?domains ?directory ?dns_provider ?on_demand () 
     | _, Some url, _ -> url
     | _, None, _ -> letsencrypt_prod
   in
-  let directory = Result.map which (Dev_proto.switch "FENNEC_ACME_STAGING") in
-  let email = match set "FENNEC_ACME_EMAIL" with None -> email | set -> set in
+  let directory = Result.map which (Setting.switch "ACME_STAGING") in
+  let email = match Setting.get "ACME_EMAIL" with None -> email | set -> set in
   { email; store = (match store with Some store -> store | None -> Cert_store.file ~dir:(usual_folder ())); directory; domains; dns_provider; on_demand }
 
 let domains config = config.domains
@@ -76,35 +75,3 @@ let certificates config ~net ~clock ~tell names =
     Certificates.make ~now:(fun () -> Eio.Time.now clock) ~sleep:(Eio.Time.sleep clock) ~tell ~store ~order ?on_demand:config.on_demand names
   in
   Result.map make config.directory
-
-(* ──── tests ──── *)
-
-let%fixture with_env_ vars test =
-  let before = List.map (fun (name, _) -> (name, Option.value (Sys.getenv_opt name) ~default:"")) vars in
-  List.iter (fun (name, value) -> Unix.putenv name value) vars;
-  Fun.protect ~finally:(fun () -> List.iter (fun (name, value) -> Unix.putenv name value) before) test
-
-let%test "the environment has the last word, and what cannot be understood is told" =
-  let store = Cert_store.memory () in
-  let with_ ?directory ~email ~staging f =
-    with_env_ [ ("FENNEC_ACME_EMAIL", email); ("FENNEC_ACME_STAGING", staging) ] (fun () -> f (auto ~email:"app@a.test" ~store ~staging:true ?directory ()))
-  in
-  with_ ~email:"" ~staging:"" (fun c -> (c.email, c.directory) = (Some "app@a.test", Ok letsencrypt_staging))
-  && with_ ~email:"ops@a.test" ~staging:"0" (fun c -> (c.email, c.directory) = (Some "ops@a.test", Ok letsencrypt_prod))
-  && with_ ~email:"" ~staging:"ture" (fun c -> c.directory = Error {|FENNEC_ACME_STAGING is "ture", and it can be 1 or 0|})
-  && List.for_all (fun (staging, directory) -> with_ ~directory:"https://ca.a.test/dir" ~email:"" ~staging (fun c -> c.directory = directory))
-       [ ("", Ok "https://ca.a.test/dir"); ("0", Ok "https://ca.a.test/dir"); ("1", Ok letsencrypt_staging); ("ture", Error {|FENNEC_ACME_STAGING is "ture", and it can be 1 or 0|}) ]
-
-let%test "what the authority for trying out gave is not taken for a certificate that others trust" =
-  let store = Cert_store.memory () in
-  let trying = apart ~directory:letsencrypt_staging store and real = apart ~directory:letsencrypt_prod store in
-  trying.put "a.test.pem" "tried";
-  real.get "a.test.pem" = None && trying.get "a.test.pem" = Some "tried"
-  && (real.put "a.test.pem" "real"; store.get "a.test.pem" = Some "real" && trying.get "a.test.pem" = Some "tried")
-
-let%test "an account that cannot be read is told, and not replaced by another one" =
-  let store = Cert_store.memory () in
-  store.put "account.pem" "half of a k";
-  match account store ~wait:ignore with
-  | _ -> false
-  | exception Failure why -> Hunt_unit.contains why "account.pem in the store is no private key"

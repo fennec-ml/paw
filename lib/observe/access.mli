@@ -56,8 +56,7 @@ val make :
   t
 
 (** What [error] says of an exception: which one, and where the project's own code raised it, as in
-    ["Not_found (web/methods/den.ml:12)"]. The place is known in a build with [-g] that records backtraces, as
-    [fennec dev --debug] makes it. [exists] says whether a source file is one of the project (default: it is there). *)
+    ["Not_found (web/methods/den.ml:12)"]. The place is known in a build with [-g] that records backtraces (OCAMLRUNPARAM=b). [exists] says whether a source file is one of the project (default: it is there). *)
 val failure : ?exists:(string -> bool) -> exn -> Printexc.raw_backtrace -> string
 
 (** The duration in milliseconds (a float) — for formats/humans that prefer ms over raw µs. *)

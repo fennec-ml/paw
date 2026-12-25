@@ -1,4 +1,4 @@
-# fennec-paw
+# paw
 
 A small, complete **HTTP toolkit for OCaml on [Eio](https://github.com/ocaml-multicore/eio)** — no cohttp, no Lwt. Routing, a middleware pipeline, WebSockets, in-process TLS with automatic HTTPS, and a virtual-host server, all behind one curated `Paw.*` namespace. It depends on **no other fennec library**, so it stands on its own; the rest of the framework builds on top of it.
 
@@ -53,7 +53,7 @@ Each is a `make` returning a `Paw.t`, so it drops into any `seq` or `Endpoint`:
 
 - **Sessions & security** — `Session` · `Csrf` · `Cors` · `Security_headers` · `Force_https`.
   `Session.make ()` / `Csrf.make ()` sign with keys derived from the app's one secret, `Paw.Secret`
-  (`FENNEC_SECRET`: required in production, ephemeral in dev) — no secret in the source.
+  (`PAW_SECRET`: required in production, ephemeral in dev) — no secret in the source.
   `Paw.under [ "/admin" ] paw` scopes any paw to a path prefix, so public pages carry no cookie.
 - **Authentication** — `Basic_auth` · `Bearer_auth` · `Webhook` (verify inbound HMAC signatures — GitHub/Slack/generic)
 - **Traffic shaping & limits** — `Rate_limit` · `Body_limit`
@@ -64,7 +64,7 @@ Each is a `make` returning a `Paw.t`, so it drops into any `seq` or `Endpoint`:
 
 ### Built-in behaviours (no wiring)
 
-A production server listens at every address of the machine, IPv4 and IPv6, a development one for this machine only, and either says so when it starts. `FENNEC_HOST` sets another address and `FENNEC_PORT` the port.
+A production server listens at every address of the machine, IPv4 and IPv6, a development one for this machine only, and either says so when it starts. `PAW_HOST` sets another address and `PAW_PORT` the port.
 
 A path has one form, however a client writes it: `//admin/./users/%35/` is `/admin/users/5` to the routes, the guards, the limits, the files and the log alike, so nobody passes a rule by with another way to write its path. `Conn.path` is that form, and `Conn.raw_path` what was written, for a signature that was made over it.
 

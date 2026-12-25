@@ -12,4 +12,4 @@ let acme = Paw.Acme.auto ~email:"ops@example.com" ~store:(Paw.Cert_store.file ~d
 let () = Paw.serve ~acme [ app ]
 
 (* In development nothing is ordered, and this is plain HTTP. To try what only happens with https, such as Secure cookies, HSTS and
-   redirects, run it with FENNEC_DEV_TLS=1: it makes a certificate for localhost by itself, which a browser warns of. *)
+   redirects, run it with PAW_DEV_TLS=1: it makes a certificate for localhost by itself, which a browser warns of. *)

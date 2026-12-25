@@ -1,7 +1,7 @@
 (** The sitemap a search engine reads — [/sitemap.xml] in the sitemaps.org protocol, so a site's real
     pages (every live job, every article) are found without being crawled link by link. An app lists its
     pages as [(path, last modified)]; the URLs come out absolute ({!Url.absolute}: the dev port under
-    [fennec dev], the public host in production), escaped, and capped at the protocol's 50 000.
+    development, the public host in production), escaped, and capped at the protocol's 50 000.
 
     {[
       |> Paw.get "/sitemap.xml" (Paw.Sitemap.serve (fun () ->

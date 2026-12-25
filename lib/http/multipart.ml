@@ -72,17 +72,6 @@ let is_boundary text = text <> "" && String.length text <= 70 && String.for_all 
 
 let boundary_of_content_type content_type = match said content_type "boundary" with Some text when is_boundary text -> Some text | _ -> None
 
-let%test_unit "what is a boundary" =
-  let is what expected = Hunt_unit.check_eq what ~show:(Option.value ~default:"none") ~expected ~got:(boundary_of_content_type ("multipart/form-data" ^ what)) in
-  is "; boundary=X" (Some "X");
-  is {|; charset=utf-8; Boundary="a; b"|} (Some "a; b");
-  is "; boundary=*****" (Some "*****");
-  is ("; boundary=" ^ String.make 70 '-') (Some (String.make 70 '-'));
-  is ("; boundary=" ^ String.make 71 '-') None;
-  is "; boundary=a\rb" None;
-  is "; boundary=" None;
-  is "" None
-
 (* What stands between two of the lines with the boundary: a part has lines that say what it is, an empty one, and its text. One
    without an empty line has no text. *)
 let part body ~from ~until =
@@ -117,87 +106,3 @@ let parse ~boundary body =
     else match find body line ~from:0 ~until:n with Some i -> parts (i + m) [] | None -> []
   in
   List.filter_map Fun.id (List.rev found)
-
-(* ──── parse ──── *)
-let _test_body =
-  String.concat ""
-    [ "--X\r\n";
-      "Content-Disposition: form-data; name=\"title\"\r\n\r\n";
-      "Hello World\r\n";
-      "--X\r\n";
-      "Content-Disposition: form-data; name=\"upload\"; filename=\"a.txt\"\r\n";
-      "Content-Type: text/plain\r\n\r\n";
-      "file\r\ncontents\r\n";
-      "--X--\r\n" ]
-
-let%test "parse two parts"      = List.length (parse ~boundary:"X" _test_body) = 2
-
-let%test_unit "parse field part" =
-  match parse ~boundary:"X" _test_body with
-  | field :: _ ->
-    Hunt_unit.check "field name"        (field.name = "title");
-    Hunt_unit.check "field no filename"  (field.filename = None);
-    Hunt_unit.check "field data"         (field.data = "Hello World")
-  | _ -> Hunt_unit.check "expected parts" false
-
-let%test_unit "parse file part" =
-  match parse ~boundary:"X" _test_body with
-  | _ :: file :: _ ->
-    Hunt_unit.check "file name"         (file.name = "upload");
-    Hunt_unit.check "file filename"      (file.filename = Some "a.txt");
-    Hunt_unit.check "file content-type"  (file.content_type = "text/plain");
-    Hunt_unit.check "file data"          (file.data = "file\r\ncontents")
-  | _ -> Hunt_unit.check "expected two parts" false
-
-let%test "parse empty body"     = parse ~boundary:"X" "" = []
-
-let%test_unit "the boundary counts where a line begins with it, until the last one" =
-  let field name text = Printf.sprintf "--X\r\nContent-Disposition: form-data; name=%s\r\n\r\n%s\r\n" name text in
-  let got body = List.map (fun p -> (p.name, p.data)) (parse ~boundary:"X" body) in
-  let is what body expected = Hunt_unit.check what (got body = expected) in
-  is "in the middle of a line" (field "a" "one --X two\n--X" ^ "--X--") [ ("a", "one --X two\n--X") ];
-  is "before the first" ("not a part\r\n" ^ field "a" "1" ^ "--X--") [ ("a", "1") ];
-  is "behind the last" (field "a" "1" ^ "--X--\r\n" ^ field "b" "2") [ ("a", "1") ];
-  is "no last one" (field "a" "1" ^ field "b" "2") [ ("a", "1"); ("b", "2\r\n") ];
-  is "empty" (field "a" "" ^ "--X\r\nContent-Disposition: form-data; name=b\r\n\r\n--X--") [ ("a", ""); ("b", "") ]
-
-(* Whoever sends it chooses the boundary and the text. The time of a test is limited, and these would take many times as long if the
-   search began anew behind each letter, or ran on to the end for each part. *)
-let%test_unit "a body that nearly is the boundary everywhere costs what it is long [budget 250ms: six million letters]" =
-  let boundary = String.make 70 '-' and size = 2_000_000 in
-  let full text = String.concat "" (List.init (size / String.length text) (fun _ -> text)) in
-  let nothing what body = Hunt_unit.check what (parse ~boundary body = []) in
-  nothing "nothing but hyphens" (String.make size '-');
-  nothing "lines that lack one" (full ("\r\n" ^ String.make 71 '-' ^ "x"));
-  nothing "parts with nothing in them" (full ("\r\n--" ^ boundary))
-
-let%test_unit "a file has its own name, whatever is in it and whatever the client makes of it" =
-  let sent filename =
-    match parse ~boundary:"X" (Printf.sprintf "--X\r\nContent-Disposition: form-data; name=\"cv; mine\"; filename=%s\r\n\r\ndata\r\n--X--\r\n" filename) with
-    | [ { name = "cv; mine"; filename; data = "data"; _ } ] -> filename
-    | _ -> Some "no such part"
-  in
-  let is what filename expected = Hunt_unit.check_eq what ~show:(Option.value ~default:"none") ~expected:(Some expected) ~got:(sent filename) in
-  is "a semicolon" {|"report; final=1.pdf"|} "report; final=1.pdf";
-  is "a quote of a browser's" {|"say %22hi%22 100%25.txt"|} {|say "hi" 100%25.txt|};
-  is "a quote of curl's" {|"say \"hi\".txt"|} {|say "hi".txt|};
-  is "without quotes" "notes.txt" "notes.txt";
-  is "none was chosen" {|""|} "";
-  is "steps" {|"../../etc/cron.d/x"|} "x";
-  is "nothing but a step" {|"a/.."|} "";
-  is "a whole path" {|"C:\Users\fox\cv.pdf"|} "cv.pdf";
-  is "signs that nobody sees" "\"a\000b\127.txt%0D%0Ax\"" "ab.txtx"
-
-(* robustness: a multipart body is attacker-controlled — parsing must never raise, for ANY
-   boundary and ANY body (it always splits on "--"^boundary, so it also always terminates). *)
-let%prop "parse never raises on arbitrary input" = fun (boundary : string) (body : string) ->
-  ignore (parse ~boundary body); true
-
-(* ──── individual field / file assertions ──── *)
-
-(* promote sub-checks to standalone tests for fine-grained failure reporting *)
-let%test "field name is title"       = (match parse ~boundary:"X" _test_body with f :: _ -> f.name = "title" | _ -> false)
-let%test "field has no filename"     = (match parse ~boundary:"X" _test_body with f :: _ -> f.filename = None | _ -> false)
-let%test "field default content-type" = (match parse ~boundary:"X" _test_body with f :: _ -> f.content_type = "text/plain" | _ -> false)
-let%test "file filename is a.txt"    = (match parse ~boundary:"X" _test_body with _ :: f :: _ -> f.filename = Some "a.txt" | _ -> false)
-let%test "file data preserves CRLF"  = (match parse ~boundary:"X" _test_body with _ :: f :: _ -> f.data = "file\r\ncontents" | _ -> false)

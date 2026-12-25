@@ -1,5 +1,5 @@
-(* fennec-paw benchmark server — the shared contract, written in the idiomatic flat-pipe DX.
-   Run in production mode on all cores: FENNEC_ENV=production FENNEC_PORT=8080 ./server.exe *)
+(* paw benchmark server — the shared contract, written in the idiomatic flat-pipe DX.
+   Run in production mode on all cores: PAW_ENV=production PAW_PORT=8080 ./server.exe *)
 let () =
   Paw.serve
     [

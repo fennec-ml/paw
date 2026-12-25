@@ -1,6 +1,6 @@
 (* A stateful web app: signed-cookie sessions, CSRF protection, static asset serving from ./public,
    and a plain response cookie — note the pipe: set the cookie, then answer. Session and CSRF sign with
-   keys derived from the app secret, FENNEC_SECRET (Paw.Secret: required in production, ephemeral in
+   keys derived from the app secret, PAW_SECRET (Paw.Secret: required in production, ephemeral in
    dev) — no secret in the source. *)
 
 let app =

@@ -17,8 +17,8 @@ type t
     {[ let https = Https.from (fun _ -> Some (Tls_termination.of_files ~cert ~key)) ]} *)
 val from : (string option -> Tls.Config.server option) -> t
 
-(** With [~acme] certificates that are ordered, in production or with [FENNEC_ACME=1]. Else [~tls]. Else none, which is plain HTTP;
-    but with [FENNEC_DEV_TLS=1] in development one that nobody trusts, for trying out what only happens with https. An [Error] is a
+(** With [~acme] certificates that are ordered, in production or with [PAW_ACME=1]. Else [~tls]. Else none, which is plain HTTP;
+    but with [PAW_DEV_TLS=1] in development one that nobody trusts, for trying out what only happens with https. An [Error] is a
     sentence that says what is missing. *)
 val choose :
   dev:bool ->

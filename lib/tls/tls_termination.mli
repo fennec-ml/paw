@@ -1,5 +1,5 @@
 (** Server-side TLS termination — load a certificate + key into a config that {!Server.run} (and
-    {!Fennec.serve}) can terminate HTTPS with, in-process (no reverse proxy). The TLS RNG is installed
+    {!Paw.serve}) can terminate HTTPS with, in-process (no reverse proxy). The TLS RNG is installed
     on first use.
 
     A BYO certificate is loaded once into a {!t} the server terminates HTTPS with:
@@ -36,15 +36,15 @@ val of_files : cert:string -> key:string -> t
 val of_pem : cert:string -> key:string -> t
 
 (** [of_file_pairs [(cert, key); …]] loads several PEM cert+key file pairs into one SNI-selecting
-    config — per-domain BYO certificates in a single {!Server.run} / {!Fennec.serve} [~tls]. mirage-tls
+    config — per-domain BYO certificates in a single {!Server.run} [~tls]. mirage-tls
     picks the cert by the SNI host against each cert's SANs (the first pair is the fallback for an
     unknown SNI).
     @raise Failure on a malformed certificate, key, or configuration. *)
 val of_file_pairs : (string * string) list -> t
 
 (** [self_signed ?hosts ()] builds a throwaway in-memory self-signed certificate covering [hosts]
-    (default [["localhost"]]) — for OPT-IN local HTTPS in DEVELOPMENT only. {!Fennec.serve} uses it
-    automatically when [FENNEC_DEV_TLS] is set in a dev run with no [~tls]/[~acme], so a developer can
+    (default [["localhost"]]) — for OPT-IN local HTTPS in DEVELOPMENT only. {!Paw.serve} uses it
+    automatically when [PAW_DEV_TLS] is set in a dev run with no [~tls]/[~acme], so a developer can
     exercise the HTTPS path (Secure cookies, HSTS, redirects, SNI) on [https://localhost] with zero
     cert wrangling. It chains to no trusted CA, so browsers warn — expected, and never used in
     production.

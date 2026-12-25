@@ -26,7 +26,7 @@ type response = { status : int; headers : (string * string) list; body : string 
 (** [header_get headers name] — the first header named [name] (case-insensitive). *)
 val header_get : (string * string) list -> string -> string option
 
-(** [request ~net ~meth ?headers ?body url] sends a request to another server and waits for its answer. [net] is [Fennec.net ()] in
+(** [request ~net ~meth ?headers ?body url] sends a request to another server and waits for its answer. [net] is [Eio.Stdenv.net env] in
     an app. If the URL is one that a user has written, as that of a webhook, say [~public:true]: then only the internet is called,
     whatever name it has, and nothing in the network of the server or on its machine. [authenticator] is for the server of a test, or for one with an authority of its own. *)
 val request :

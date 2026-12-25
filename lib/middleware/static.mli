@@ -3,9 +3,9 @@
     (206/416), Cache-Control, and a symlink-escape (realpath) guard for disk mode.
 
     Drop {!make} into an endpoint pipeline; it answers asset requests and declines
-    the rest (so pages / 404 follow). The app-facing wrapper is [Fennec.static]:
+    the rest (so pages / 404 follow). The app-facing wrapper is [Paw.Static.make]:
     {[
-      let pipeline = [ Fennec.static ~name:"webroot" ~assets:Assets.lookup ]
+      let pipeline = [ Static.make (Embedded ("webroot", Assets.lookup)) ]
     ]}
     which picks {!Dir} in dev and {!Embedded} in prod for you. Direct use:
     {[

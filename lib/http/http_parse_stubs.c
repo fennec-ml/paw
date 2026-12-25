@@ -1,4 +1,4 @@
-/* Zero-allocation HTTP/1.1 request-HEAD parser for fennec-paw — the one hand-crafted C hot path.
+/* Zero-allocation HTTP/1.1 request-HEAD parser for paw — the one hand-crafted C hot path.
  *
  * Scans the request line + headers IN PLACE over an Eio buffer (a Bigarray) and writes byte OFFSETS
  * into a caller-preallocated OCaml int array. It allocates nothing (OCaml or C), holds no global

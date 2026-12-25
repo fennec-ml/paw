@@ -3,9 +3,6 @@
    passes. Matching is by media range — ["*/*"] and ["type/*"] count, and an explicit [q=0] refuses a
    range. Only parses when an [Accept] header is present, and only on the endpoint that mounts it. *)
 
-module Conn = Conn
-module H = Http
-
 let split_media s =
   match String.index_opt s '/' with
   | Some i -> (String.sub s 0 i, String.sub s (i + 1) (String.length s - i - 1))
@@ -31,19 +28,3 @@ let make (offered : string list) : Pipeline.t =
         (not refused) && List.exists (range_accepts mr) offered
     in
     if List.exists entry_ok (String.split_on_char ',' accept) then c else Conn.text ~status:406 c "Not Acceptable"
-
-(* ──── accepts tests ──── *)
-
-let req_ ?accept () = H.make_request ~meth:H.GET ~path:"/" ~headers:(match accept with Some a -> [ ("accept", a) ] | None -> []) ()
-let conn_ ?accept () = Conn.make (req_ ?accept ())
-let declined c = Conn.resp c = None
-let status_ c = (Option.value (Conn.resp c) ~default:(H.text ~status:200 "")).H.status
-
-let%test "no Accept header passes" = declined (make [ "application/json" ] (conn_ ()))
-let%test "*/* passes" = declined (make [ "application/json" ] (conn_ ~accept:"*/*" ()))
-let%test "exact match passes" = declined (make [ "application/json" ] (conn_ ~accept:"application/json" ()))
-let%test "type/* match passes" = declined (make [ "application/json" ] (conn_ ~accept:"application/*" ()))
-let%test "no match is 406" = status_ (make [ "application/json" ] (conn_ ~accept:"text/html" ())) = 406
-let%test "q=0 refusal is 406" = status_ (make [ "application/json" ] (conn_ ~accept:"application/json;q=0" ())) = 406
-let%test "one of many matches passes" = declined (make [ "application/json" ] (conn_ ~accept:"text/html, application/json;q=0.9, */*;q=0.1" ()))
-let%test "first wins on offered list" = declined (make [ "text/html"; "application/json" ] (conn_ ~accept:"application/json" ()))

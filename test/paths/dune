@@ -1,0 +1,6 @@
+; A path in all the ways to write it, for everybody who goes by one, and what is written in it, for whoever reads it.
+
+(tests
+ (names test_ways test_names)
+ (package paw)
+ (libraries paw paw.path eio eio_main hunt.unit unix))

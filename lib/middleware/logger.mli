@@ -19,17 +19,16 @@ type format =
   | Json     (** NDJSON — one object per line, for a log shipper (the prod default) *)
   | Logfmt   (** [key=value] pairs; values with spaces are quoted *)
   | Apache   (** the combined access-log line; fields not carried render as ["-"] *)
-  | Dev      (** the framed [\[fennec:http\]] wire line the dev supervisor parses (see {!Dev_proto}) *)
+  | Own of (Access.t -> string)  (** a line of your own *)
 
 (** Build the logger paw. It installs a per-request access-log sink on the conn; the server calls it
     once the response is finalized.
 
-    [format] overrides the env-derived default: [FENNEC_DEV_UI] set → {!Dev}; [FENNEC_ENV=production]
-    → {!Json}; otherwise → {!Pretty}.
+    Without [format] it is {!Pretty} in development and {!Json} in production ({!Setting.is_dev}).
 
     [sink] overrides the per-format default destination and receives the plain line (never colour
     codes). The defaults: {!Pretty} → stderr (colourised when stderr is a TTY and [NO_COLOR] is
-    unset); {!Json} / {!Logfmt} / {!Apache} / {!Dev} → stdout. Each default sink appends a newline. *)
+    unset); {!Json} / {!Logfmt} / {!Apache} / {!Own} → stdout. Each default sink appends a newline. *)
 val make : ?format:format -> ?sink:(string -> unit) -> unit -> Pipeline.t
 
 (** The renderer as a plain [Access.t -> unit] — pass it as [Server.run ~on_access] for a server you
@@ -39,3 +38,6 @@ val sink : ?format:format -> ?sink:(string -> unit) -> unit -> Access.t -> unit
 (** [render ?color fmt a] renders one event to a single line (no trailing newline). [color] (default
     [false]) only affects {!Pretty}. Exposed for testing / custom wiring. *)
 val render : ?color:bool -> format -> Access.t -> string
+
+(** What {!make} and {!sink} do without a [format], for a framework that shows the requests in its own way. *)
+val prefer : format -> unit

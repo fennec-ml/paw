@@ -24,8 +24,7 @@
     This module is the {e entire} public surface — you only ever open [Paw]. The implementation is
     split by concern into folders so it stays easy to find: [http/] (the vocabulary), [conn/] (the
     carrier), [pipeline/] (the algebra + routing), [routing/] (virtual hosts), [middleware/] (the
-    battery), [ws/] (websockets), [server/] (the Eio runtime), [tls/] (HTTPS/ACME), [dev/]. It
-    depends on no other fennec library. *)
+    battery), [ws/] (websockets), [server/] (the Eio runtime), [tls/] (HTTPS/ACME). *)
 
 (** {1 The pipeline primitive}
 
@@ -104,9 +103,9 @@ end
     production serves https at port 443, and at port 80 sends everybody on to it.
 
     It listens at every address of the machine in production, IPv4 and IPv6, and in development for
-    this machine only; [FENNEC_HOST] sets another address. The port comes from [FENNEC_PORT], else in
+    this machine only; [PAW_HOST] sets another address. The port comes from [PAW_PORT], else in
     production from [PORT], else it is 80, or 443 with a certificate, and 4000 in development;
-    [FENNEC_HTTP_PORT] sets the one that sends visitors on. A line on stderr says where it listens,
+    [PAW_HTTP_PORT] sets the one that sends visitors on. A line on stderr says where it listens,
     unless [?on_listen] does something else with that.
 
     A clashing route table, a busy port or an address that is none prints a message and exits. For finer
@@ -344,7 +343,7 @@ module Gzip = Gzip
 module Port_plan = Port_plan
 
 (** At which address a server listens: every one of the machine in production, only this machine's own
-    one in development, or what [FENNEC_HOST] says. *)
+    one in development, or what [PAW_HOST] says. *)
 module Listener = Listener
 
 (** {1 Routing & virtual hosts} *)
@@ -360,7 +359,7 @@ module Host_router = Host_router
 module Host_pattern = Host_pattern
 
 (** The app's absolute URLs per endpoint ([Meteor.absoluteUrl]): [Url.absolute ~endpoint:"admin" "/x"] —
-    the real dev port under [fennec dev], the public host in production. *)
+    the real dev port in development, the public host in production. *)
 module Url = Url
 
 (** [/sitemap.xml] for search engines: [Sitemap.serve (fun () -> [ Sitemap.page "/"; … ])] — absolute,
@@ -383,7 +382,7 @@ module Sitemap = Sitemap
 (** Signed-cookie (or server-side) sessions, HttpOnly + SameSite by default. *)
 module Session = Session
 
-(** The app's one signing secret ([FENNEC_SECRET]; required in production) and per-purpose keys
+(** The app's one signing secret ([PAW_SECRET]; required in production) and per-purpose keys
     derived from it — the default secret of {!Session} and {!Csrf}. *)
 module Secret = Secret
 
@@ -532,12 +531,7 @@ module Dial = Dial
 (** One order of a certificate, which {!Acme} makes when there is a need. *)
 module Acme_client = Acme_client
 
-(** {1 Dev} *)
+(** {1 The environment} *)
 
-(** The livereload relay + HTML script injector (dev only) — the framework wires it into every
-    endpoint and relays the CLI's change signals via [broadcast]. *)
-module Livereload = Livereload
-
-(** The CLI⇄server dev control wire — env-var names and the stderr line formats the dev runner
-    parses. (The dev-wire feature-flag plumbing is library-private.) *)
-module Dev_proto = Dev_proto
+(** Development or production, and what else the variables say that begin with [PAW_]. *)
+module Setting = Setting

@@ -1,5 +1,5 @@
 ; The paw benchmark server. Links paw + the Eio entry point only.
-; Built with the workspace; run: FENNEC_ENV=production FENNEC_PORT=8080 \
+; Built with the workspace; run: PAW_ENV=production PAW_PORT=8080 \
 ;   dune exec --profile release benchmarks/paw/server.exe
 (executable
  (name server)

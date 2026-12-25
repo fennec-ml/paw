@@ -1,4 +1,4 @@
-(* fennec-paw micro-benchmark suite — the per-request hot path, measured apples-to-apples.
+(* paw micro-benchmark suite — the per-request hot path, measured apples-to-apples.
 
    Run:  dune exec examples/paw_bench/bench.exe
 
@@ -94,7 +94,7 @@ let h_battery =
   |> Paw.use (Paw.Normalize_path.make ())
   |> Paw.use (Paw.Health.make ())
   |> Paw.use (Paw.Cache_control.make "no-store")
-  |> Paw.use (Paw.Set_header.make [ ("x-powered-by", "fennec") ])
+  |> Paw.use (Paw.Set_header.make [ ("x-powered-by", "paw") ])
   |> Paw.use (Paw.Status_pages.make ())
   |> Paw.get "/route/1" (fun c -> Paw.text "ok" c)
   |> Paw.Endpoint.handler
@@ -102,7 +102,7 @@ let h_battery =
 (* ── the suite ────────────────────────────────────────────────────────────── *)
 
 let () =
-  Printf.printf "fennec-paw micro-benchmarks  (ns/op = latency, B/op = GC pressure)\n%!";
+  Printf.printf "paw micro-benchmarks  (ns/op = latency, B/op = GC pressure)\n%!";
 
   section "request parsing";
   (* the FULL call (timeout + scratch array) — a partial application would silently bench a closure *)

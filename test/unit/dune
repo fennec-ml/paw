@@ -1,0 +1,34 @@
+; What each module does by itself, also what its interface does not show: all of them are built once more here, without their interfaces.
+
+(rule
+ (deps
+  (glob_files test_*.ml))
+ (action
+  (with-stdout-to
+   main.ml
+   (run sh %{dep:../main.sh}))))
+
+(copy_files# ../../lib/*.ml)
+(copy_files# ../../lib/conn/*.ml)
+(copy_files# ../../lib/http/*.ml)
+(copy_files# ../../lib/middleware/*.ml)
+(copy_files# ../../lib/observe/*.ml)
+(copy_files# ../../lib/pipeline/*.ml)
+(copy_files# ../../lib/routing/*.ml)
+(copy_files# ../../lib/server/*.ml)
+(copy_files# ../../lib/setting/*.ml)
+(copy_files# ../../lib/tls/*.ml)
+(copy_files# ../../lib/ws/*.ml)
+(copy_files# ../../lib/http/*.c)
+(copy_files# ../../lib/server/*.c)
+
+(test
+ (name main)
+ (package paw)
+ (foreign_stubs
+  (language c)
+  (names http_parse_stubs open_files_stubs))
+ (libraries paw.path base64 bigstringaf ca-certs cstruct digestif domain-name eio eio.mock eio.unix eio_main hunt.unit hunt.prop ipaddr
+  mirage-crypto mirage-crypto-rng.unix ptime tls tls-eio unix x509 zarith zlib)
+ (preprocess
+  (pps hunt.ppx)))

@@ -27,7 +27,6 @@ type read_result =
   | Eof  (** clean end of stream *)
   | Protocol_error of string  (** caller should answer with a Close (1002/1009) *)
 
-(** Per-frame / per-message payload ceilings (bytes). *)
 (** Maximum permitted single-frame payload (bytes); larger frames are a protocol error. *)
 val max_frame_size : int
 

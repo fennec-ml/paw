@@ -1,4 +1,4 @@
-# paw_bench — fennec-paw micro-benchmarks
+# paw_bench — paw micro-benchmarks
 
 The per-request hot path, measured apples-to-apples. Pure in-memory (no sockets), so
 numbers are stable run-to-run and isolate the framework's own cost.

@@ -62,7 +62,7 @@ val clear : Conn.t -> Conn.t
 
 (** The session paw. [secret] signs the cookie (default: the app secret's session key,
     resolved on first use and by the server before it binds, so building the paw at module load is
-    fine — production needs [FENNEC_SECRET], see {!Secret}); [lifetime] is the max age (seconds, default
+    fine — production needs [PAW_SECRET], see {!Secret}); [lifetime] is the max age (seconds, default
     1 day). With [store], the cookie holds a signed id and the data lives server-side;
     without it, the cookie holds the signed data. [secure] defaults to
     {!Conn.over_https}; the cookie is HttpOnly + SameSite=Lax by default.

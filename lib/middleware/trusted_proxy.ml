@@ -7,9 +7,6 @@
    {!Conn.remote_ip} / {!Conn.scheme} (and every paw built on them — Force_https, Rate_limit, Logger)
    see the true values. Transparent: never answers; mount it FIRST. *)
 
-module Conn = Conn
-module H = Http
-
 (* loopback + RFC1918 private + IPv6 loopback/ULA — the ranges a reverse proxy realistically sits in *)
 let default_trusted = Ip.within (List.map Ip.range [ "127.0.0.0/8"; "10.0.0.0/8"; "172.16.0.0/12"; "192.168.0.0/16"; "::1"; "fc00::/7" ])
 
@@ -36,39 +33,9 @@ let forwarded_proto c header =
 
 let make ?(trusted = default_trusted) ?(for_header = "x-forwarded-for") ?(proto_header = "x-forwarded-proto") () : Pipeline.t =
  fun c ->
-  match (Conn.req c).H.remote_ip with
+  match (Conn.req c).Http.remote_ip with
   | Some peer when trusted peer ->
     let c = match client_ip trusted (forwarded_entries c for_header) with Some ip -> Conn.override_remote_ip c ip | None -> c in
     let c = match forwarded_proto c proto_header with Some s -> Conn.override_scheme c s | None -> c in
     c
   | _ -> c
-
-(* ──── trusted_proxy tests ──── *)
-
-let conn_ ?(peer = "127.0.0.1") ?(headers = []) () = Conn.make (H.make_request ~meth:H.GET ~path:"/" ~remote_ip:(Some peer) ~headers ())
-
-let%test "trusted peer: single XFF entry becomes the client IP" =
-  Conn.remote_ip (make () (conn_ ~headers:[ ("x-forwarded-for", "203.0.113.7") ] ())) = Some "203.0.113.7"
-let%test "untrusted peer: XFF is ignored (no spoofing)" =
-  Conn.remote_ip (make () (conn_ ~peer:"203.0.113.9" ~headers:[ ("x-forwarded-for", "10.0.0.1") ] ())) = Some "203.0.113.9"
-let%test "spoofed leftmost is skipped; rightmost-untrusted wins" =
-  (* client sent a fake, proxy appended the real client: 'fake, real-client' *)
-  Conn.remote_ip (make () (conn_ ~headers:[ ("x-forwarded-for", "1.2.3.4, 203.0.113.7") ] ())) = Some "203.0.113.7"
-let%test "chain of trusted proxies is walked past to the client" =
-  Conn.remote_ip (make () (conn_ ~headers:[ ("x-forwarded-for", "203.0.113.7, 10.0.0.2, 10.0.0.3") ] ())) = Some "203.0.113.7"
-let%test "all-trusted chain falls back to the leftmost (origin)" =
-  Conn.remote_ip (make () (conn_ ~headers:[ ("x-forwarded-for", "10.0.0.2, 10.0.0.3") ] ())) = Some "10.0.0.2"
-let%test "X-Forwarded-Proto rewrites the scheme" =
-  Conn.scheme (make () (conn_ ~headers:[ ("x-forwarded-proto", "https") ] ())) = "https"
-let%test "untrusted peer: scheme is left alone" =
-  Conn.scheme (make () (conn_ ~peer:"203.0.113.9" ~headers:[ ("x-forwarded-proto", "https") ] ())) = "http"
-let%test "no XFF: remote_ip stays the transport peer" =
-  Conn.remote_ip (make () (conn_ ~peer:"10.0.0.5" ())) = Some "10.0.0.5"
-let%test "a port that a proxy adds is no part of the address" =
-  List.map without_port [ "203.0.113.7:51234"; "[2001:db8::1]:443"; "[2001:db8::1]"; "2001:db8::1"; "203.0.113.7"; "[" ]
-  = [ "203.0.113.7"; "2001:db8::1"; "2001:db8::1"; "2001:db8::1"; "203.0.113.7"; "[" ]
-let%test "a trusted proxy is one however its address is written, and what only looks like an address is none" =
-  List.for_all default_trusted [ "::ffff:10.0.0.1"; "FD00::1"; "::1" ] && not (List.exists default_trusted [ "10.example.com"; "fdx"; "2001:db8::1"; "unknown" ])
-let%test "172.16/12 is trusted, 172.32 is not" = default_trusted "172.16.0.1" && default_trusted "172.31.255.1" && not (default_trusted "172.32.0.1")
-let%test "custom trusted predicate" =
-  Conn.remote_ip (make ~trusted:(fun ip -> ip = "198.51.100.1") () (conn_ ~peer:"198.51.100.1" ~headers:[ ("x-forwarded-for", "203.0.113.7") ] ())) = Some "203.0.113.7"

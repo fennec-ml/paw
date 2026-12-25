@@ -10,7 +10,7 @@ self-contained subrepo using that stack's *typical real-world* choice:
 | **Rust** | `actix-web` | the extreme-speed case |
 | **Elixir** | `Plug` + `Bandit` | the small composable building block paw's model came from |
 | **Node** | `Fastify` + `cluster` | the popular lean choice, clustered to use all cores |
-| **paw** | `fennec-paw` (`Paw.serve`) | this repo |
+| **paw** | `paw` (`Paw.serve`) | this repo |
 
 ## The shared contract (every server implements exactly this)
 
@@ -32,7 +32,7 @@ isn't what we're comparing). `/user/{id}` exercises routing + path-param capture
   higher with a dedicated load box).
 - **Production builds, all cores:** Go (`go build`, GOMAXPROCS=NCPU), Rust
   (`--release`, workers=NCPU), Elixir (`MIX_ENV=prod`, BEAM schedulers=NCPU),
-  Node (`cluster`, workers=NCPU), paw (`--profile release`, `FENNEC_ENV=production`).
+  Node (`cluster`, workers=NCPU), paw (`--profile release`, `PAW_ENV=production`).
 - **No request logging** anywhere (it dominates throughput).
 - **Keep-alive on** (wrk default).
 - **Caveat — paw does more per response.** paw's pipeline computes an ETag and a
@@ -62,7 +62,7 @@ not precise figures — the rankings are stable across runs.
 | go (net/http) | ~178k | ~175k | ~169k | ~410k |
 | node (Fastify×cluster) | ~170k | ~160k | ~165k | ~428k |
 | elixir (Plug/Bandit) | ~148k | ~150k | ~129k | ~260k |
-| **paw (fennec-paw)** | **~144–164k** | **~150k** | **~148–165k** | **~1.33–1.45M** |
+| **paw (paw)** | **~144–164k** | **~150k** | **~148–165k** | **~1.33–1.45M** |
 
 ¹ a realistic browser-shaped request (~11 headers — cookies, user-agent, accept, …),
 where real per-header parse cost lives; the 1-header `/plaintext` hides it.
