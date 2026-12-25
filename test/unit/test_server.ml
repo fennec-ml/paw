@@ -191,9 +191,8 @@ let%test "dev: a connection made while no server runs waits in the inherited soc
   ignore (Unix.write_substring client request 0 (String.length request));
   Support.with_env [ (Setting.name "PORT", string_of_int port) ] @@ fun () ->
   Eio_main.run @@ fun env ->
-  (* alone in development, so it answers whatever the client calls it *)
-  let ep = Endpoint.make ~name:"t" ~hosts:[ "example.com" ] () |> Endpoint.get "/" (fun c -> Conn.text c "queued and answered") in
-  match Host_router.build [ ("t", [ "example.com" ], ep) ] with
+  let ep = Endpoint.make ~name:"t" ~hosts:[ "*" ] () |> Endpoint.get "/" (fun c -> Conn.text c "queued and answered") in
+  match Host_router.build [ ("t", [ "*" ], ep) ] with
   | Error _ -> false
   | Ok router ->
     let answer = ref "" in
@@ -205,6 +204,29 @@ let%test "dev: a connection made while no server runs waits in the inherited soc
         answer := Eio.Buf_read.take_all (Eio.Buf_read.of_flow flow ~max_size:65536);
         Unix.kill (Unix.getpid ()) Sys.sigterm);
     contains !answer " 200 " && contains !answer "queued and answered"
+
+(* What a host does in production can be tried out before: one that was forgotten is a 404 here as well. *)
+let%test_unit "in development the common port goes by the host, also for one endpoint, and its own port asks for none" =
+  let rec two () = let port = free_port_ () in if port < 65535 then port else two () in
+  let port = two () in
+  Support.with_env [ (Setting.name "PORT", string_of_int port) ] @@ fun () ->
+  Eio_main.run @@ fun env ->
+  let hosts = [ "*.example.com" ] in
+  let endpoint = Endpoint.make ~name:"t" ~hosts () |> Endpoint.get "/" (fun c -> Conn.text c "hi") in
+  let router = match Host_router.build [ ("t", hosts, endpoint) ] with Ok router -> router | Error _ -> assert false in
+  let listening, ready = Eio.Promise.create () in
+  Eio.Switch.run (fun sw ->
+      Eio.Fiber.fork ~sw (fun () -> ignore (run ~dev:true ~on_listen:(Eio.Promise.resolve ready) ~env router));
+      let said = Eio.Promise.await listening in
+      Hunt_unit.check "it tells the one that needs no host" (said.urls = [ ("t", Printf.sprintf "http://localhost:%d" (port + 1)) ]);
+      let status port host =
+        let url = Printf.sprintf "http://127.0.0.1:%d/" port in
+        (Client.request ~net:(Eio.Stdenv.net env) ~headers:[ ("Host", host) ] url).status
+      in
+      Hunt_unit.check "a tenant" (status port "shop.example.com" = 200);
+      Hunt_unit.check "nobody's host" (status port "localhost" = 404 && status port "example.com" = 404);
+      Hunt_unit.check "its own port" (status (port + 1) "localhost" = 200);
+      Unix.kill (Unix.getpid ()) Sys.sigterm)
 
 let%test_unit "at a socket that is a file, which is gone afterwards" =
   let folder = Filename.temp_dir "paw" "" in

@@ -57,6 +57,9 @@ An answer is written into a buffer that the domain lends, and a long text is sen
 **The connection changes.** `Conn.t` looks like a value and is changed by each paw. It belongs to one fiber. When several endpoints are for one host, each gets a new one, so that one which did not
 answer has left no trace.
 
+**Hosts count in development as in production.** The common port answers a host that no endpoint has with a 404, also when there is only one endpoint, so that tenants, wildcards and a forgotten host can be
+tried out with `curl -H "Host: …"`. The ports behind it are for the browser, which says `localhost`.
+
 **A path has one form.** `Paw_path.plain` makes it when the request is made, and routes, rules and files see nothing else. A slash that was escaped stays `%2F` in it, and only `segment`
 decodes that. A new way to compare paths would be a way around somebody's guard.
 

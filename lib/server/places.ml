@@ -10,7 +10,7 @@ let in_words { addresses; plain; urls } =
       "serving ";
       (match urls with
        | [] -> "on " ^ listed addresses
-       | [ (name, url) ] -> name ^ " at " ^ url
+       | [ (name, url) ] when List.length addresses = 1 -> name ^ " at " ^ url
        | several -> listed (List.map (fun (name, url) -> name ^ " at " ^ url) several) ^ ", on " ^ listed addresses);
       (if List.for_all own addresses then ", for this machine only" else "");
       (if plain = [] then "" else Printf.sprintf ". Who comes to %s with plain HTTP is sent there" (listed plain));
@@ -22,7 +22,8 @@ let of_env ~dev ~tls entries =
   let ( let* ) = Result.bind in
   let* where = Listener.of_env ~dev in
   let* base = Listener.port ~dev ~tls in
-  let* plan = Port_plan.of_base ~base ~count:(if dev && not (Listener.is_file where) then List.length entries else 0) in
+  let alone = match entries with [ (one : _ Host_router.entry) ] -> List.mem Host_pattern.Any one.patterns | _ -> false in
+  let* plan = Port_plan.of_base ~alone ~base ~count:(if dev && not (Listener.is_file where) then List.length entries else 0) () in
   Ok (where, plan)
 
 let urls ~tls (where, plan) entries =

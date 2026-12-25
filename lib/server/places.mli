@@ -22,7 +22,7 @@ val in_words : listening -> string
 
 type t = Listener.t * Port_plan.t
 
-(** Where to listen, from the environment. In production there is one port, and in development one more for each of several endpoints. *)
+(** Where to listen, from the environment. In production there is one port, and in development more: {!Parts.Port_plan}. *)
 val of_env : dev:bool -> tls:bool -> _ Host_router.entry list -> (t, string) result
 
 (** Where each endpoint is in development. *)

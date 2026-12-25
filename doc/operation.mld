@@ -7,6 +7,17 @@ What to know before a server is there for everybody.
 A program that lies where dune has built it is in development, as is one that runs tests. It listens for this machine alone, at port 4000, on one core, and needs no secret. Everywhere else
 it is in production. [PAW_ENV=production] or [PAW_ENV=development] says it outright, and a server that others see should have it.
 
+{1 Hosts and HTTPS on your own machine}
+
+An app with hosts, [~hosts:\[ "*.example.com" \]], is at two ports in development. At the first one, 4000, the host counts as in production, and one that nobody has is a 404:
+
+{v
+curl -H "Host: shop.example.com" localhost:4000
+v}
+
+Behind it each endpoint has a port that asks for no host, 4001 and so on, and the program says which. With [PAW_DEV_TLS=on] all of them speak HTTPS, with a certificate for
+localhost and the hosts of the app that is made for the moment, so that secure cookies and the like can be seen, too. A browser warns of it.
+
 {1 Settings}
 
 All of them come from the environment, so that a program has none of them in it:
