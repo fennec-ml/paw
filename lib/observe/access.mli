@@ -36,6 +36,7 @@ val make :
   unit ->
   t
 
+(** How long it took, in milliseconds. *)
 val dur_ms : t -> float
 
 (** 2 for all from 200 to 299, and so on. *)
@@ -56,6 +57,7 @@ val failure : ?exists:(string -> bool) -> exn -> Printexc.raw_backtrace -> strin
 
     It is taken once, when the request is there ({!Conn.started_at}), and all who tell of it go by that. *)
 
+(** Seconds since 1970. *)
 val now : unit -> float
 
 (** In microseconds, and never less than none, whatever happens to the clock. *)

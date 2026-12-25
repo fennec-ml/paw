@@ -13,6 +13,7 @@ type t =
 (** An [Error] is a sentence that says what is wrong. *)
 val of_string : string -> (t, string) result
 
+(** As it was written. *)
 val to_string : t -> string
 
 (** The host may have a port, large letters, and a dot at its end. *)

@@ -3,6 +3,7 @@
 
     {[ let () = assert (Origin.is_among [ Origin.rule "*.example.com" ] "https://app.example.com:8443") ]} *)
 
+(** What the browser says in [Origin]. *)
 val of_request : Http.request -> string option
 
 (** Its host, as {!Host_pattern.normalize} writes it, and without the port: cookies do not tell ports apart, either. [None] for ["null"],
@@ -16,6 +17,7 @@ type rule = Exactly of string | Host of Host_pattern.t
 (** Raises [Invalid_argument] for what is none. *)
 val rule : string -> rule
 
+(** As it was written. *)
 val to_string : rule -> string
 
 (** Whether one of the rules has this origin in it. Only ["*"] has ["null"]. *)

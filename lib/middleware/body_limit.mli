@@ -1,4 +1,4 @@
-(** A body may have at most so many bytes: for more the answer is 413.
+(** Limits the size of a request body: it may have at most so many bytes, and for more the answer is 413.
 
     {[ Paw.endpoint () |> Paw.use (Paw.under [ "/import" ] (Body_limit.make ~max_bytes:(2 * 1024 * 1024) ())) ]}
 

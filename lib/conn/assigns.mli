@@ -13,18 +13,23 @@ type 'a key
 (** A new one, and never the same as another one: make it once, outside of the paw. The name is for messages. *)
 val key : string -> 'a key
 
+(** What it was named, for a log. *)
 val name : 'a key -> string
 
 (** {1 The values} *)
 
 type t
 
+(** With nothing in it. *)
 val empty : t
 
 (** In place of the one that was there. *)
 val set : t -> 'a key -> 'a -> t
 
+(** What stands under this key. *)
 val get : t -> 'a key -> 'a option
+
+(** Whether anything does. *)
 val mem : t -> 'a key -> bool
 
 (** Raises [Invalid_argument] if it is not there. *)

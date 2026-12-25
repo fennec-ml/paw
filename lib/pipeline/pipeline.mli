@@ -25,10 +25,19 @@ val run : t -> Http.request -> Http.response
     {!Conn.path_param} has them. *)
 val on : Http.meth -> string -> t -> t
 
+(** A paw that answers this route for GET, and passes on all else. *)
 val get : string -> t -> t
+
+(** The same for POST. *)
 val post : string -> t -> t
+
+(** For PUT. *)
 val put : string -> t -> t
+
+(** For DELETE. *)
 val delete : string -> t -> t
+
+(** For PATCH. *)
 val patch : string -> t -> t
 
 (** From a function that may have an answer. It is asked before anybody knows whether the request may have it, so it changes nothing. *)

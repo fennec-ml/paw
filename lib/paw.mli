@@ -19,7 +19,7 @@ type t = Conn.t -> Conn.t
 (** {1 The server} *)
 
 (** Serves these endpoints until the process is told to stop (SIGTERM or SIGINT), and lets the requests that have begun come to their end.
-    It speaks HTTP/1.1, HTTP/2 and websockets, and uses all cores.
+    It speaks HTTP/1.1, HTTP/2 and websockets, compresses responses for whoever takes gzip, and uses all cores.
 
     In development it is there for this machine only, at port 4000, and each endpoint has a port of its own behind that. In production
     ([PAW_ENV=production]) it listens at every address, at the port in [PAW_PORT] or [PORT], or else at 80. With a certificate that is 443,
@@ -67,10 +67,19 @@ val endpoint : ?name:string -> ?hosts:string list -> unit -> Endpoint.t
     @param doc what it is for, see {!describe}
     @param body how large a body it takes, and whether the handler gets it whole or reads it while it comes in: {!Body.policy} *)
 
+(** Adds a route for GET: its path, and the handler. *)
 val get : ?doc:string -> string -> t -> Endpoint.t -> Endpoint.t
+
+(** Adds a route for POST, and so do the others for their methods. *)
 val post : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
+
+(** A route for PUT. *)
 val put : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
+
+(** A route for DELETE. *)
 val delete : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
+
+(** A route for PATCH. *)
 val patch : ?doc:string -> ?body:Body.policy -> string -> t -> Endpoint.t -> Endpoint.t
 
 (** GET and POST in one: a form, and what is done with it. *)
@@ -97,7 +106,8 @@ val max_body : int -> Endpoint.t -> Endpoint.t
 
 (** {2 Paws for all routes} *)
 
-(** Asked for every request, in the order in which they are added. *)
+(** Adds a paw that is asked for every request, before the routes: what others call middleware. They are asked in the order in which they
+    are added. *)
 val use : t -> Endpoint.t -> Endpoint.t
 
 (** Asked when a route has matched, before its handler: the place for who may do what. What is not there stays a 404, and nobody is asked
@@ -125,9 +135,16 @@ val segment : Conn.t -> string -> string
 (** A value of this name, from the route, or else from the query, or else from the form. *)
 val param : Conn.t -> string -> string option
 
+(** Reads a value of the query: of [?page=2] it is ["2"] for ["page"]. *)
 val query : Conn.t -> string -> string option
+
+(** Reads a field of the form that was sent. *)
 val body_param : Conn.t -> string -> string option
+
+(** Reads a header of the request. *)
 val header : Conn.t -> string -> string option
+
+(** Reads a cookie of the request. *)
 val cookie : Conn.t -> string -> string option
 
 (** The token of [Authorization: Bearer …]. *)
@@ -139,6 +156,7 @@ val body : Conn.t -> Body.source
 (** A file of a form, by the name of its field. {!Conn.each_part} is for those that are too large for the memory. *)
 val file : Conn.t -> string -> Multipart.part option
 
+(** All files of a form. *)
 val files : Conn.t -> Multipart.part list
 
 (** {1 The answer}
@@ -152,39 +170,45 @@ val files : Conn.t -> Multipart.part list
         | Some title -> c |> Paw.set_status 201 |> Paw.set_header "Location" ("/tasks/" ^ title) |> Paw.json "{}"
     ]} *)
 
+(** Sends HTML. *)
 val html : ?status:int -> ?headers:(string * string) list -> string -> t
+
+(** Sends plain text. *)
 val text : ?status:int -> ?headers:(string * string) list -> string -> t
 
-(** The text is JSON already: which library makes it is up to you. *)
+(** Sends JSON, the response of an API. The text is JSON already: which library makes it is up to you. *)
 val json : ?status:int -> ?headers:(string * string) list -> string -> t
 
-(** Anything else. *)
+(** Sends anything else, with its content type. *)
 val send : ?status:int -> ?headers:(string * string) list -> content_type:string -> string -> t
 
-(** Without [status] it is a 303 after a form, so that the browser goes on with GET, and a 302 after a GET. *)
+(** Sends the browser to another address. Without [status] it is a 303 after a form, so that the browser goes on with GET, and a 302 after a GET. *)
 val redirect : ?status:int -> string -> t
 
-(** A file, sent as it is read. With [download] the browser keeps it under this name. The path is one of the program's own: for names that
+(** Sends a file as it is read. With [download] the browser keeps it under this name. The path is one of the program's own: for names that
     come from a visitor there is {!Static}. *)
 val send_file : ?content_type:string -> ?download:string -> path:string -> t
 
-(** Something that was made here, for the browser to keep as a file. *)
+(** Serves something that was made here, or was stored elsewhere, as a download: the browser keeps it as a file of this name. *)
 val download : ?content_type:string -> filename:string -> string -> t
 
-(** Events, sent as they happen, for the [EventSource] of a browser: see {!Sse}.
+(** Sends events as they happen (server-sent events, SSE), for the [EventSource] of a browser: see {!Sse}.
 
     {[ Paw.get "/news" (Paw.sse (fun ~push -> Seq.iter (fun line -> push ~event:"news" line) (rows_of "news"))) ]} *)
 val sse : (push:(?event:string -> ?id:string -> ?retry:int -> string -> unit) -> unit) -> t
 
+(** Sends an answer that is complete already. *)
 val respond : Http.response -> t
 
 (** These are for the answer that follows. *)
 
-(** Alone it is an answer without a body. *)
+(** Sets the status code of the response. Alone it is an answer without a body. *)
 val set_status : int -> t
+
+(** Adds a header to the response. *)
 val set_header : string -> string -> t
 
-(** Only the server reads it and other sites do not send it along, unless you say otherwise: see {!Conn.set_cookie}. For what the app wants
+(** Sets a cookie. Only the server reads it and other sites do not send it along, unless you say otherwise: see {!Conn.set_cookie}. For what the app wants
     to know of a visitor there is {!Session}. *)
 val set_cookie :
   ?path:string ->
@@ -198,6 +222,7 @@ val set_cookie :
   string ->
   t
 
+(** Deletes a cookie, with the [path] and [domain] that it was set with. *)
 val delete_cookie : ?path:string -> ?domain:string -> string -> t
 
 (** {1 Paws of paws} *)
@@ -239,7 +264,10 @@ end
       let () = assert (answer.body = "This is user 7")
     ]} *)
 
+(** The answer of a paw to this request: a 404 if there is none. *)
 val run : t -> Http.request -> Http.response
+
+(** The same, with all that the paws have left on the connection. *)
 val run_conn : t -> Http.request -> Conn.t
 
 (** {1 The parts} *)

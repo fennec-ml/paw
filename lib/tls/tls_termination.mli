@@ -25,6 +25,7 @@ val self_signed : ?hosts:string list -> unit -> t
 (** A certificate with those that vouch for it, and its key. *)
 type chain = X509.Certificate.t list * X509.Private_key.t
 
+(** From texts in PEM. *)
 val chain_of_pem : cert:string -> key:string -> chain
 
 (** {!of_file_pairs} for chains that are there already. *)

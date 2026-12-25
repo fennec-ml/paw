@@ -9,6 +9,7 @@
     HTTPS alone. *)
 type same_site = Strict | Lax | None_
 
+(** As a header has it: ["Lax"]. *)
 val same_site_to_string : same_site -> string
 
 (** What a browser sends as [Cookie]. *)

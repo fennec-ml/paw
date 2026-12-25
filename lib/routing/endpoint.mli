@@ -16,7 +16,10 @@ type t
 (** @param hosts such as ["example.com"] and ["*.example.com"], see {!Host_pattern}. Without them it is for all hosts. *)
 val make : name:string -> ?hosts:string list -> unit -> t
 
+(** What it was named. *)
 val name : t -> string
+
+(** The hosts that it is for. *)
 val hosts : t -> string list
 
 (** {1 Routes} *)
@@ -26,10 +29,19 @@ type route_info = { meth : Http.meth; path : string; doc : string }
 
 (** [doc] says what a route is for, see {!describe}, and [body] how large a body it takes and whether it reads that while it comes in. *)
 
+(** Adds a route for GET. *)
 val get : ?doc:string -> string -> Pipeline.t -> t -> t
+
+(** For POST. *)
 val post : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
+
+(** For PUT. *)
 val put : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
+
+(** For DELETE. *)
 val delete : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
+
+(** For PATCH. *)
 val patch : ?doc:string -> ?body:Body.policy -> string -> Pipeline.t -> t -> t
 
 (** GET and POST in one. What it renders can look at the request with {!Conn.current}. *)

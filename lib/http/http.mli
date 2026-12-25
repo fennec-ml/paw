@@ -13,6 +13,7 @@ type meth = GET | POST | PUT | DELETE | PATCH | HEAD | OPTIONS | Other of string
 (** ["get"] is [Other "get"]: large and small letters are not the same here (RFC 9110). *)
 val meth_of_string : string -> meth
 
+(** As a request has it: ["GET"]. *)
 val string_of_meth : meth -> string
 
 type request = {
@@ -55,7 +56,10 @@ type response = { status : int; headers : (string * string) list; body : string 
 (** With this [content_type], and with 200 unless there is another status. *)
 val respond : ?status:int -> ?headers:(string * string) list -> ?content_type:string -> string -> response
 
+(** Plain text. *)
 val text : ?status:int -> ?headers:(string * string) list -> string -> response
+
+(** HTML. *)
 val html : ?status:int -> ?headers:(string * string) list -> string -> response
 
 (** The text is JSON already. *)

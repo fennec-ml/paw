@@ -17,6 +17,7 @@ val get : t -> string -> string option
 (** All of this name, in their order. *)
 val get_all : t -> string -> string list
 
+(** Whether there is one of this name. *)
 val mem : t -> string -> bool
 
 (** Without all of this name. *)

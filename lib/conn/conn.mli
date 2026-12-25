@@ -16,6 +16,7 @@ type t
 
 (** {1 The request} *)
 
+(** The request itself. *)
 val req : t -> Http.request
 
 (** The method, or the one that {!Method_override} has found in a form. *)
@@ -52,15 +53,19 @@ val remote_ip : t -> string option
 (** ["HTTP/1.1"], ["HTTP/1.0"] or ["HTTP/2.0"]. *)
 val version : t -> string
 
-(** A header, whether its name is written in large or in small letters. If it is there more than once, the first one. *)
+(** Reads a header of the request, whether its name is written in large or in small letters. If it is there more than once, the first one. *)
 val req_header : t -> string -> string option
 
+(** All headers of this name. *)
 val req_headers : t -> string -> string list
 
 (** The token of [Authorization: Bearer …]. *)
 val bearer : t -> string option
 
+(** All cookies of the request, by name. *)
 val cookies : t -> (string * string) list
+
+(** Reads a cookie of the request. *)
 val cookie : t -> string -> string option
 
 (** {2 The route} *)
@@ -76,6 +81,7 @@ val segment : t -> string -> string
 (** The same, for whoever does not know the route. *)
 val path_param : t -> string -> string option
 
+(** All of them, by name. *)
 val path_params : t -> (string * string) list
 
 (** The route that has matched, as it was declared: [/users/:id]. For counting and for a log, where [/users/42] and [/users/43] are one. *)
@@ -85,7 +91,10 @@ val route : t -> string option
 
     What a visitor has written is always a text: U+FFFD stands for bytes that are none, here and in forms. *)
 
+(** Reads a value of the query: of [?page=2] it is ["2"] for ["page"]. *)
 val query : t -> string -> string option
+
+(** All of them, in their order. *)
 val query_params : t -> (string * string) list
 
 (** As it came, still encoded, and without the question mark. *)
@@ -93,12 +102,16 @@ val query_string : t -> string
 
 (** {2 A form, and other bodies} *)
 
+(** Reads a field of the form that was sent. *)
 val body_param : t -> string -> string option
+
+(** All of them, in their order. *)
 val body_params : t -> (string * string) list
 
 (** A file, by the name of its field, all of it in memory. *)
 val file : t -> string -> Multipart.part option
 
+(** All files of the form. *)
 val files : t -> Multipart.part list
 
 (** A value of this name, from the route, or else from the query, or else from the form. *)
@@ -128,34 +141,38 @@ val limit_body : t -> int -> t
 
     Once there is one, no other paw is asked. *)
 
-(** @param status without it the one of {!set_status}, or else 200 *)
+(** Sends plain text.
+    @param status without it the one of {!set_status}, or else 200 *)
 val text : ?status:int -> ?headers:(string * string) list -> t -> string -> t
 
+
+(** Sends HTML. *)
 val html : ?status:int -> ?headers:(string * string) list -> t -> string -> t
 
-(** The text is JSON already. *)
+(** Sends JSON. The text is JSON already. *)
 val json : ?status:int -> ?headers:(string * string) list -> t -> string -> t
 
-(** Anything else. *)
+(** Sends anything else, with its content type. *)
 val send : ?status:int -> ?headers:(string * string) list -> content_type:string -> t -> string -> t
 
-(** Its headers are added to those that were set before, but for the content type, of which there is one. *)
+(** Sends an answer that is complete already. Its headers are added to those that were set before, but for the content type, of which there is one. *)
 val respond : t -> Http.response -> t
 
-(** To another address. Letters that none can have are escaped; a name that may have a slash or a question mark in it goes through
+(** Sends the browser to another address. Letters that none can have are escaped; a name that may have a slash or a question mark in it goes through
     {!Http.percent_encode} first.
     @param status without it a 303 after a form, so that the browser goes on with GET, and a 302 after a GET *)
 val redirect : ?status:int -> t -> string -> t
 
-(** A file, sent as it is read. If there is none it is a 404. So it is for a path with [..] in it, and the log says why: no name that a visitor has
+(** Sends a file as it is read. If there is none it is a 404. So it is for a path with [..] in it, and the log says why: no name that a visitor has
     written may lead out of a folder.
     @param download the name under which the browser keeps it, instead of showing it *)
 val send_file : t -> ?content_type:string -> ?download:string -> path:string -> unit -> t
 
-(** Something that was made here, for the browser to keep as a file. *)
+(** Serves something that was made here, or was stored elsewhere, as a download: the browser keeps it as a file of this name. *)
 val download : t -> ?content_type:string -> filename:string -> string -> t
 
-(** An answer that is made while it is sent: the function gets another one, which sends a piece and waits until the client takes it. What it raises
+(** Streams a response in chunks, which are made while it is sent: the function gets another one, which sends a piece and waits until the
+    client takes it. What it raises
     cuts the answer off, so that the client sees that something is missing, and stands in the log. {!Sse} has events.
 
     {[
@@ -177,15 +194,16 @@ val fail : ?error:string -> t -> Http.response -> t
 
 (** {2 Before the answer} *)
 
-(** The answer that follows has it, unless it names one itself. After an answer it takes the place of its status, and alone it is an answer without a body.
+(** Sets the status code of the response: the answer that follows has it, unless it names one itself. After an answer it takes the
+    place of its status, and alone it is an answer without a body.
     {[ let created c body = Conn.json (Conn.set_status 201 c) body ]} *)
 val set_status : int -> t -> t
 
-(** Adds one to the answer, whichever it will be. *)
+(** Adds a header to the response, whichever it will be. *)
 val set_header : t -> string -> string -> t
 
-(** The browser keeps it and sends it along from then on. For what the app wants to know of a visitor there is {!Session}, whose cookie nobody can
-    change.
+(** Sets a cookie: the browser keeps it and sends it along from then on. For what the app wants to know of a visitor there
+    is {!Session}, whose cookie nobody can change.
     @param path only below this one: ["/"] without it
     @param domain for all hosts below this one
     @param max_age so many seconds, or else until the browser is closed
@@ -204,7 +222,7 @@ val set_cookie :
   string ->
   t
 
-(** With the [path] and [domain] that it was set with. *)
+(** Deletes a cookie, with the [path] and [domain] that it was set with. *)
 val delete_cookie : t -> ?path:string -> ?domain:string -> string -> t
 
 (** Looks at the answer before it is sent, whoever gives it, and may change it: in the order in which they are added. Of an answer that is made while it is
@@ -216,7 +234,10 @@ val before_send : ?last:bool -> t -> (Http.response -> Http.response) -> t
 
     What one has found out, for those that come later, under a key that knows its type: {!Assigns}. *)
 
+(** Leaves a value for the paws that come later. *)
 val assign : t -> 'a Assigns.key -> 'a -> t
+
+(** What an earlier paw has left. *)
 val get : t -> 'a Assigns.key -> 'a option
 
 (** For what a paw before this one has surely assigned: raises [Invalid_argument] if it has not. *)
@@ -247,13 +268,21 @@ val with_current : t -> (unit -> 'a) -> 'a
     ]} *)
 val enter : t -> (t -> t) -> t
 
+(** What {!route} says from now on. *)
 val set_route : t -> string -> unit
+
+(** What {!path_params} says from now on. *)
 val set_path_params : t -> (string * string) list -> t
 
 (** {1 For a paw that corrects the request} *)
 
+(** What {!meth} says from now on. *)
 val override_method : t -> Http.meth -> t
+
+(** What {!remote_ip} says from now on. *)
 val override_remote_ip : t -> string -> t
+
+(** What {!scheme} says from now on. *)
 val override_scheme : t -> string -> t
 
 (** {1 For the log} *)
@@ -267,11 +296,13 @@ val elapsed_us : t -> int
 (** What went wrong, for the line of this request. *)
 val set_error : t -> string -> t
 
+(** What {!set_error} was told. *)
 val error : t -> string option
 
 (** Calls the function when the answer was sent, with all that is known then. {!Logger} is made of it. The last one that is set is called. *)
 val request_access_log : t -> (Access.t -> unit) -> t
 
+(** What {!request_access_log} was given. *)
 val access_sink : t -> (Access.t -> unit) option
 
 (** {1 For the server} *)
@@ -279,6 +310,7 @@ val access_sink : t -> (Access.t -> unit) option
 (** @param body to read it from, for a route that takes it as it comes: that of the request is empty then *)
 val make : ?body:Body.source -> Http.request -> t
 
+(** Whether there is an answer. *)
 val answered : t -> bool
 
 (** The answer, if it is one that is in memory. *)
@@ -287,16 +319,19 @@ val resp : t -> Http.response option
 (** Its status and headers, and an empty body. *)
 val resp_skeleton : t -> Http.response
 
+(** Its headers. *)
 val resp_headers : t -> Headers.t
 
 (** A file with its content type, or a content type with the function that makes the rest. *)
 type stream = File of string * string | Chunked of string * ((string -> unit) -> unit)
 
+(** What is sent as it is made or read, if that is the answer. *)
 val stream : t -> stream option
 
 (** What {!upgrade} was given. *)
 type websocket = { setup : Ws_channel.t -> unit; origins : Origin.rule list option; protocols : string list; max_message : int }
 
+(** What it was, if this becomes a websocket. *)
 val websocket : t -> websocket option
 
 (** The answer after all of {!before_send}. *)

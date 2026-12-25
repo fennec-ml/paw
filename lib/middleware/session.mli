@@ -1,4 +1,4 @@
-(** A few values for each visitor, from one request to the next, such as who has signed in.
+(** Sessions: a few values for each visitor, from one request to the next, such as who has signed in.
 
     {[
       Paw.endpoint ()
@@ -45,6 +45,7 @@ val make :
 
 (** {1 In a handler} *)
 
+(** Reads a value of the session. *)
 val get : Conn.t -> string -> string option
 
 (** All but those whose name begins with [_], which are for paws. *)
@@ -52,8 +53,10 @@ val get_all : Conn.t -> (string * string) list
 
 (** The functions that change something raise [Failure] where no {!make} came before. Nothing is kept of what a handler did that fails. *)
 
+(** Sets a value of the session. *)
 val set : Conn.t -> string -> string -> Conn.t
 
+(** Removes one. *)
 val delete : Conn.t -> string -> Conn.t
 
 (** Everything is gone, and the cookie, too. *)
@@ -76,5 +79,8 @@ val memory_store : ?ttl:float -> unit -> store
 
     The same as {!Token.sign} and {!Token.verify}. *)
 
+(** {!Token.sign}. *)
 val sign : secret:string -> string -> string
+
+(** {!Token.verify}. *)
 val verify : secret:string -> string -> string option

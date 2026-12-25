@@ -1,4 +1,4 @@
-(** A line for each request, when its answer was sent.
+(** Logs every request: a line for each, when its answer was sent.
 
     {[
       let app = Paw.endpoint () |> Paw.use (Logger.make ())
