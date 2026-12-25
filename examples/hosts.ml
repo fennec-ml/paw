@@ -1,5 +1,5 @@
-(* Several apps behind one port. The name that a visitor comes with says which it is for. In development each has a port of its own, too:
-   4001, 4002 and 4003. *)
+(* Several apps behind one port. The name that a visitor comes with says which it is for. In development, where all are at
+   localhost, each has a port of its own, too: 4001, 4002 and 4003. *)
 
 let api = Paw.endpoint ~name:"api" ~hosts:[ "api.example.com" ] () |> Paw.get "/ping" (Paw.json {|{"pong":true}|})
 

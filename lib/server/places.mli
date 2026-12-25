@@ -13,7 +13,7 @@ type listening = {
           ["[::]:8080"] *)
   plain : string list;  (** beside https, where plain HTTP is answered with the way to it *)
   urls : (string * string) list;
-      (** (endpoint name, url) for each in development, where each has a port of its own. None in production: all share one there, and
+      (** (endpoint name, url) for each in development, where each has a port that needs no host. None in production: all share one there, and
           the host of a request says which it is for. *)
 }
 
@@ -22,7 +22,7 @@ val in_words : listening -> string
 
 type t = Listener.t * Port_plan.t
 
-(** Where to listen, from the environment. In production there is one port, and in development one more for each endpoint. *)
+(** Where to listen, from the environment. In production there is one port, and in development one more for each of several endpoints. *)
 val of_env : dev:bool -> tls:bool -> _ Host_router.entry list -> (t, string) result
 
 (** Where each endpoint is in development. *)

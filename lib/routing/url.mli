@@ -2,7 +2,7 @@
 
     {[ let link order = Url.absolute ~endpoint:"admin" ("/orders/" ^ order) (* http://localhost:4001/orders/42, or https://admin.example.com/orders/42 *) ]}
 
-    In development it is the port at which the endpoint listens. In production it is its host, with https if the server has certificates.
+    In development it is the port of the endpoint. In production it is its host, with https if the server has certificates.
     Behind a proxy, or for an endpoint for all hosts, the server cannot know it: then [PAW_URL_ADMIN] says it for the endpoint ["admin"],
     and [PAW_URL] for the first one, and for all others of which nothing is known. *)
 

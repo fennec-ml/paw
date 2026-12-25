@@ -8,9 +8,10 @@ let in_words { addresses; plain; urls } =
   String.concat ""
     [
       "serving ";
-      listed (List.map (fun (name, url) -> name ^ " at " ^ url) urls);
-      (if urls = [] then "on " else ", on ");
-      listed addresses;
+      (match urls with
+       | [] -> "on " ^ listed addresses
+       | [ (name, url) ] -> name ^ " at " ^ url
+       | several -> listed (List.map (fun (name, url) -> name ^ " at " ^ url) several) ^ ", on " ^ listed addresses);
       (if List.for_all own addresses then ", for this machine only" else "");
       (if plain = [] then "" else Printf.sprintf ". Who comes to %s with plain HTTP is sent there" (listed plain));
     ]

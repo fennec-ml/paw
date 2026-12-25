@@ -191,8 +191,9 @@ let%test "dev: a connection made while no server runs waits in the inherited soc
   ignore (Unix.write_substring client request 0 (String.length request));
   Support.with_env [ (Setting.name "PORT", string_of_int port) ] @@ fun () ->
   Eio_main.run @@ fun env ->
-  let ep = Endpoint.make ~name:"t" ~hosts:[ "*" ] () |> Endpoint.get "/" (fun c -> Conn.text c "queued and answered") in
-  match Host_router.build [ ("t", [ "*" ], ep) ] with
+  (* alone in development, so it answers whatever the client calls it *)
+  let ep = Endpoint.make ~name:"t" ~hosts:[ "example.com" ] () |> Endpoint.get "/" (fun c -> Conn.text c "queued and answered") in
+  match Host_router.build [ ("t", [ "example.com" ], ep) ] with
   | Error _ -> false
   | Ok router ->
     let answer = ref "" in

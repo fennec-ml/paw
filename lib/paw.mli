@@ -1,4 +1,4 @@
-(** A web server and all that belongs to it, for OCaml on Eio.
+(** A fast web server for OCaml 5 on Eio, and all that belongs to it: HTTP/1.1, HTTP/2, websockets, routes, sessions, automatic HTTPS, and a client.
 
     {[
       let app =
@@ -21,7 +21,7 @@ type t = Conn.t -> Conn.t
 (** Serves these endpoints until the process is told to stop (SIGTERM or SIGINT), and lets the requests that have begun come to their end.
     It speaks HTTP/1.1, HTTP/2 and websockets, compresses responses for whoever takes gzip, and uses all cores.
 
-    In development it is there for this machine only, at port 4000, and each endpoint has a port of its own behind that. In production
+    In development it is there for this machine only, at port 4000, and each of several endpoints has a port of its own behind that. In production
     ([PAW_ENV=production]) it listens at every address, at the port in [PAW_PORT] or [PORT], or else at 80. With a certificate that is 443,
     and whoever comes to port 80 is sent on.
 

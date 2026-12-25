@@ -18,6 +18,9 @@ let%test "endpoint 1 = base+2" =
 let%test "count is preserved" =
   let p = Result.get_ok (of_base ~base:8020 ~count:2) in count p = 2
 
+let%test "one that is alone has the port for itself, also the last one there is" =
+  let p = Result.get_ok (of_base ~base:65535 ~count:1) in gateway p = 65535 && endpoint_port p ~index:0 = 65535
+
 let%test "isolation: different base" =
   let q = Result.get_ok (of_base ~base:9000 ~count:2) in
   gateway q = 9000 && endpoint_port q ~index:1 = 9002

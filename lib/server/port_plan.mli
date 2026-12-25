@@ -1,5 +1,5 @@
-(** Which port is whose in development. At the first one the endpoints share a door, as in production, and each has one more behind it for
-    itself, since [localhost] is only one host.
+(** Which port is whose in development. One endpoint has the port to itself, whatever its hosts are. Several share it, as in production, and
+    each has one more behind it, since [localhost] is only one host.
 
     {[
       match Port_plan.of_base ~base:8020 ~count:2 with
