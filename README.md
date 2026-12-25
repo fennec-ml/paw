@@ -76,23 +76,23 @@ all settings, and [examples](examples) has nine whole programs, from a chat to a
 
 ## How fast
 
-Requests per second on Linux, where each server has one core and 32 clients:
+Requests per second on Linux, where each server has one core:
 
-| | a short text | a page of 14 KB | 16 at once on a connection | HTTPS, a short text | HTTPS, the page |
-|---|--:|--:|--:|--:|--:|
-| **paw** | 379 000 | 246 000 | 1 316 000 | 273 000 | 130 000 |
-| Go, net/http | 222 000 | 137 000 | 258 000 | 164 000 | 87 000 |
-| Node.js, Fastify | 141 000 | 97 000 | 204 000 | 85 000 | 55 000 |
+| | one client | 32 clients | a page of 14 KB | 16 at once on a connection | HTTPS | HTTPS, the page |
+|---|--:|--:|--:|--:|--:|--:|
+| **paw** | 71 000 | 322 000 | 235 000 | 1 256 000 | 280 000 | 137 000 |
+| Go, net/http | 39 000 | 184 000 | 130 000 | 247 000 | 199 000 | 92 000 |
+| Node.js, Fastify | 30 000 | 94 000 | 79 000 | 148 000 | 94 000 | 54 000 |
 
-And with more cores, the short text for 128 clients:
+And with more cores, for 128 clients:
 
 | | 1 core | 2 cores | 4 cores |
 |---|--:|--:|--:|
-| **paw** | 390 000 | 657 000 | 994 000 |
-| Go, net/http | 216 000 | 281 000 | 272 000 |
+| **paw** | 284 000 | 454 000 | 665 000 |
+| Go, net/http | 161 000 | 227 000 | 240 000 |
 
-A single client that waits for each answer gets as many from paw as from Go, since both wait for the network then. Paw makes an `ETag` for each answer meanwhile, which the others do not. This was in a
-container on an Apple M5; [bench/stacks](bench/stacks) has the programs, more numbers, also beside Rust, and what was not measured.
+Paw makes an `ETag` for each answer meanwhile, which the others do not. This was in a container on an Apple M5 that did other things, too; [bench/stacks](bench/stacks) has the programs, more numbers, also
+beside Rust, and what was not measured.
 
 ## OCaml and systems
 

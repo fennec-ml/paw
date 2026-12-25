@@ -44,8 +44,8 @@ come for too long. With HTTP/2 one fiber reads frames, one writes, one looks at 
 `Poller` asks kqueue or epoll itself, once in each domain, and tells the fibers. Eio would ask the system for each socket that is waited for, and each time that it looks costs as much as a whole request. All
 else, such as files, timers and connections to others, is Eio's.
 
-Before the poller sleeps it looks a few times more, since a client that asks for one thing after the other has its next request here sooner than a sleeper wakes up. Where that was in vain it is done less and less,
-and a server at rest uses no processor at all.
+Before the poller sleeps it goes on looking for up to 25 microseconds, since a client that asks for one thing after the other has its next request here sooner than a sleeper wakes up. After the first five it lets
+all other fibers have their turn. Where looking was in vain it is done less and less, and a server at rest uses no processor at all.
 
 A socket is told of once for each change, so the poller remembers whether there is still something to read, and whether something can be written. Time limits are counted in ticks by one fiber for
 all sockets of a domain.

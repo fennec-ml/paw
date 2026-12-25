@@ -108,3 +108,15 @@ let%test "a connection on which there is always something lets others have their
   let turns = ref 0 in
   Eio.Fiber.first (fun () -> while true do incr turns; Eio.Fiber.yield () done) (fun () -> for _ = 1 to 1000 do ignore (heard_ ~room:1 socket) done);
   !turns > 5
+
+(* it goes on looking for a moment, which must not become a habit *)
+let%test_unit "at rest it takes no time of the processor, and others have their turn while it looks" =
+  connected_ ~tick:1. @@ fun ~clock socket theirs ->
+  Eio.Fiber.first (fun () -> ignore (heard_ socket)) @@ fun () ->
+  let before = Sys.time () in
+  Eio.Time.sleep clock 0.4;
+  Hunt_unit.check "a tenth of the time at most" (Sys.time () -. before < 0.04);
+  let turns = ref 0 in
+  Eio.Fiber.first (fun () -> Eio.Time.sleep clock 0.02) (fun () -> while true do incr turns; Eio.Fiber.yield () done);
+  Hunt_unit.check "many turns" (!turns > 100);
+  say theirs "end"

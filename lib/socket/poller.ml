@@ -83,27 +83,31 @@ let look t out =
 let rounds = 16
 
 (* A client that asks for one thing after the other has its next request here a few microseconds after an answer, and to sleep and be woken
-   takes longer. So before it sleeps this looks some more times. Where that was in vain it is not done the next time, then not the next
-   three times, and so on: most clients are far away, and nobody is to pay for them. *)
-let looks = 6
+   takes longer than that: with one or two clients this doubles what they get. So before it sleeps this goes on looking for a moment. Where
+   that was in vain it is not done the next time, then not the next three times, and so on: most clients are far away, and nobody is to pay
+   for them. *)
+(* nanoseconds. For the first few nobody else is asked, since that costs a call of the system, too. *)
+let first_moment = 5_000L
+let moment = 20_000L
 let longest_pause = 255
 
 type patience = { mutable pause : int; mutable paused : int }
 
-let rec comes_soon t out left =
-  left > 0 && (look t out > 0 || comes_soon t out (left - 1))
+let rec comes_before t out until =
+  look t out > 0 || look t out > 0 || look t out > 0 || look t out > 0 || (Int64.compare (Mtime_clock.now_ns ()) until < 0 && comes_before t out until)
 
-let is_worth_it t out p =
+let comes_soon t out p =
   if p.paused < p.pause then begin p.paused <- p.paused + 1; false end
   else begin
-    let comes = comes_soon t out looks in
+    let looks_for ns = comes_before t out (Int64.add (Mtime_clock.now_ns ()) ns) in
+    let comes = looks_for first_moment || (Eio.Fiber.yield (); looks_for moment) in
     p.paused <- 0;
     p.pause <- (if comes then 0 else min longest_pause ((2 * p.pause) + 1));
     comes
   end
 
 let rec serve t out p left =
-  if left > 0 && (look t out > 0 || is_worth_it t out p) then serve t out p (left - 1)
+  if left > 0 && (look t out > 0 || comes_soon t out p) then serve t out p (left - 1)
   else begin
     Eio_unix.await_readable (file t.set);
     serve t out p rounds

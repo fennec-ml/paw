@@ -26,28 +26,29 @@ The first time, this gets the packages of the others from crates.io, npm and hex
 
 Measured in December 2026 on an Apple M5, which has ten cores.
 
-**On Linux**, in a container (Debian 13, arm64), the server on one core and `wrk` on another, three seconds each: requests per second, and the microseconds of processor that the server takes for one.
+**On Linux**, in a container (Debian 13, arm64), the server on one core and `wrk` on another, the middle one of five rounds that took turns: requests per second, and the microseconds of processor that
+the server takes for one.
 
-| HTTP | one client | 32 clients | 256 clients | page of 14 KB, 32 | 16 at once, 32 |
-|---|--:|--:|--:|--:|--:|
-| paw | 36 000, 10.7 | 379 000, 2.7 | 436 000, 2.3 | 246 000, 4.2 | 1 316 000, 0.8 |
-| Go | 36 000, 11.9 | 222 000, 4.7 | 206 000, 4.9 | 137 000, 7.5 | 258 000, 4.0 |
-| Node.js | 31 000, 19.3 | 141 000, 7.3 | 125 000, 8.0 | 97 000, 10.7 | 204 000, 5.1 |
+| HTTP | one client | 2 clients | 32 clients | 256 clients | page of 14 KB, 32 | 16 at once, 32 |
+|---|--:|--:|--:|--:|--:|--:|
+| paw | 71 000, 14.1 | 159 000, 6.8 | 322 000, 3.4 | 389 000, 2.6 | 235 000, 4.8 | 1 256 000, 0.9 |
+| Go | 39 000, 12.2 | 87 000, 7.8 | 184 000, 6.0 | 188 000, 5.5 | 130 000, 8.5 | 247 000, 4.5 |
+| Node.js | 30 000, 23.5 | 90 000, 11.9 | 94 000, 11.4 | 93 000, 10.9 | 79 000, 13.9 | 148 000, 7.5 |
 
-| HTTPS | one client | 32 clients | 256 clients | page of 14 KB, 32 | 16 at once, 32 |
-|---|--:|--:|--:|--:|--:|
-| paw | 33 000, 12.0 | 273 000, 3.8 | 261 000, 3.8 | 130 000, 7.9 | 955 000, 1.1 |
-| Go | 35 000, 13.9 | 164 000, 6.1 | 152 000, 6.5 | 87 000, 11.9 | 188 000, 5.4 |
-| Node.js | 27 000, 23.8 | 85 000, 11.8 | 75 000, 13.4 | 55 000, 18.9 | 129 000, 8.1 |
+| HTTPS | one client | 2 clients | 32 clients | 256 clients | page of 14 KB, 32 | 16 at once, 32 |
+|---|--:|--:|--:|--:|--:|--:|
+| paw | 68 000, 14.9 | 142 000, 7.0 | 280 000, 3.9 | 252 000, 4.0 | 137 000, 8.1 | 1 009 000, 1.1 |
+| Go | 38 000, 13.8 | 74 000, 11.1 | 199 000, 5.6 | 155 000, 6.4 | 92 000, 11.9 | 198 000, 5.1 |
+| Node.js | 28 000, 25.8 | 74 000, 14.9 | 94 000, 11.7 | 72 000, 14.1 | 54 000, 19.3 | 124 000, 8.4 |
 
 With more cores for the server, 128 clients on six other cores, the middle one of three rounds that took turns:
 
 | | HTTP, 1 core | 2 cores | 4 cores | HTTPS, 1 core | 2 cores | 4 cores |
 |---|--:|--:|--:|--:|--:|--:|
-| paw | 390 000 | 657 000 | 994 000 | 298 000 | 439 000 | 407 000 |
-| Go | 216 000 | 281 000 | 272 000 | 192 000 | 237 000 | 179 000 |
+| paw | 284 000 | 454 000 | 665 000 | 237 000 | 337 000 | 521 000 |
+| Go | 161 000 | 227 000 | 240 000 | 138 000 | 193 000 | 212 000 |
 
-**On macOS**, all ten cores, 256 clients on the same ones, the middle one of five rounds that took turns:
+**On macOS**, shortly before the last changes, all ten cores, 256 clients on the same ones, the middle one of five rounds that took turns:
 
 | | HTTP | cores busy | HTTPS | cores busy |
 |---|--:|--:|--:|--:|
@@ -55,9 +56,9 @@ With more cores for the server, 128 clients on six other cores, the middle one o
 | paw | 187 000 | 4.9 | 179 000 | 4.9 |
 | Go | 181 000 | 5.7 | 166 000 | 5.3 |
 
-- One client that waits for each answer measures how long a core takes to wake up, twice for each request. All are close to each other there, and Go is ahead by a few hundredths. When client and server
-  are on the same core nobody has to be woken: 235 000 for paw, 198 000 for Go.
+- The machine did other things meanwhile, for all of them alike. On a quiet one paw gave 994 000 on four cores, and Go 272 000.
+- With one client paw takes a little more of the processor than Go for each request, since it looks for the next one for a moment before it sleeps. That is why there are nearly twice as many.
+- When client and server are on the same core paw is ahead by a fifth or more, too.
 - macOS takes no more than about 190 000 small packets per second, whoever sends them, so the last table says more with the cores that are busy.
-- HTTPS with four cores was not faster than with two for either of them. The load, which has to decrypt all of it, is likely to be what was at its end; that was not looked into.
 - Encryption uses instructions of the processor: on ARM those of paw, on x86 those of `mirage-crypto`. **Nothing here was measured on x86.**
 - Rust was not measured on Linux, and Elixir not since paw got faster.

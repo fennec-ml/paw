@@ -29,6 +29,7 @@
   bigstringaf
   cstruct
   mtime
+  mtime.clock.os
   optint
   zarith))
 
