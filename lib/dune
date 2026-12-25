@@ -1,4 +1,4 @@
-; fennec-paw — a standalone HTTP micro-framework for Eio. The HTTP vocabulary
+; paw — a standalone HTTP micro-framework for Eio. The HTTP vocabulary
 ; (http/), the connection + typed state (conn/), the paw pipeline algebra +
 ; routing (pipeline/, routing/), the Eio I/O shell (server/), the middleware
 ; battery (middleware/), websockets (ws/), TLS + automatic HTTPS / ACME (tls/),
@@ -6,14 +6,14 @@
 ; library of its own, since the pages in a browser read paths, too.
 (library
  (name paw)
- (public_name fennec-paw)
+ (public_name paw)
  (modes byte native)
  (foreign_stubs
   (language c)
   (names http_parse_stubs)) ; the hand-crafted zero-copy request-head parser (http/http_parse_stubs.c)
  (foreign_archives paw_open_files)
  (libraries
-  fennec-paw.path
+  paw.path
   unix
   eio
   eio.unix
