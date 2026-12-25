@@ -30,3 +30,7 @@ let%test "a trusted proxy is one however its address is written, and what only l
 let%test "172.16/12 is trusted, 172.32 is not" = default_trusted "172.16.0.1" && default_trusted "172.31.255.1" && not (default_trusted "172.32.0.1")
 let%test "custom trusted predicate" =
   Conn.remote_ip (make ~trusted:(fun ip -> ip = "198.51.100.1") () (conn_ ~peer:"198.51.100.1" ~headers:[ ("x-forwarded-for", "203.0.113.7") ] ())) = Some "203.0.113.7"
+
+let%test "a proxy that comes over a Unix socket is on this machine" =
+  let c () = Conn.make (H.make_request ~meth:H.GET ~path:"/" ~headers:[ ("x-forwarded-for", "203.0.113.7") ] ()) in
+  Conn.remote_ip (make () (c ())) = Some "203.0.113.7" && Conn.remote_ip (make ~trusted:(fun _ -> false) () (c ())) = None

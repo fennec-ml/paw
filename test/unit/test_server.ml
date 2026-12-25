@@ -204,3 +204,22 @@ let%test "dev: a connection made while no server runs waits in the inherited soc
         answer := Eio.Buf_read.take_all (Eio.Buf_read.of_flow flow ~max_size:65536);
         Unix.kill (Unix.getpid ()) Sys.sigterm);
     contains !answer " 200 " && contains !answer "queued and answered"
+
+let%test_unit "at a socket that is a file, which is gone afterwards" =
+  let folder = Filename.temp_dir "paw" "" in
+  let path = Filename.concat folder "app.sock" in
+  Support.with_env [ (Setting.name "HOST", "unix:" ^ path) ] @@ fun () ->
+  Eio_main.run @@ fun env ->
+  let endpoint = Endpoint.make ~name:"t" () |> Endpoint.get "/" (fun c -> Conn.text c "hi") in
+  let router = match Host_router.build [ ("t", [ "*" ], endpoint) ] with Ok router -> router | Error _ -> assert false in
+  let listening, ready = Eio.Promise.create () in
+  Eio.Switch.run (fun sw ->
+      Eio.Fiber.fork ~sw (fun () -> ignore (run ~dev:true ~on_listen:(Eio.Promise.resolve ready) ~env router));
+      let said = Eio.Promise.await listening in
+      Hunt_unit.check "what it says" (Places.in_words said = "serving on unix:" ^ path ^ ", for this machine only");
+      let client = Eio.Net.connect ~sw (Eio.Stdenv.net env) (`Unix path) in
+      Eio.Flow.copy_string "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n" client;
+      Hunt_unit.check "what it answers" (contains (Eio.Buf_read.take_all (Eio.Buf_read.of_flow client ~max_size:65536)) "\r\n\r\nhi");
+      Unix.kill (Unix.getpid ()) Sys.sigterm);
+  Hunt_unit.check "nothing is left behind" (Sys.readdir folder = [||]);
+  Unix.rmdir folder

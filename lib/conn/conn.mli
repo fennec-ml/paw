@@ -192,6 +192,9 @@ val file : t -> string -> Multipart.part option
     [["tags"; "AC/DC"]]. *)
 val path_names : t -> string list
 
+(** The route that has matched, as it was declared: [/users/:id]. For counting and for a log, where [/users/42] and [/users/43] are one. *)
+val route : t -> string option
+
 (** What the [:name]s and the [*splat] of the matched route have captured, see {!path_param}. *)
 val path_params : t -> (string * string) list
 
@@ -268,6 +271,9 @@ val override_remote_ip : t -> string -> t
 (** Set the effective scheme (used by a trusted-proxy paw, from [X-Forwarded-Proto]). Thereafter
     {!scheme} returns this value. *)
 val override_scheme : t -> string -> t
+
+(** Said by the routes of an endpoint when one of them matches. *)
+val set_route : t -> string -> unit
 
 (** Set the captured path params (used by a :param/route). *)
 val set_path_params : t -> (string * string) list -> t

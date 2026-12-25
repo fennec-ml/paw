@@ -66,6 +66,7 @@ type t = {
   mutable ip_override : string option;                     (* real client IP, set by a trusted-proxy paw *)
   mutable scheme_override : string option;                 (* forwarded scheme, set by a trusted-proxy paw *)
   mutable path_params : (string * string) list;           (* captured by a :param / *splat route *)
+  mutable route : string;                                 (* as it was declared, "" for none *)
   mutable guard : (t -> t) option;                         (* who is asked before a route's handler runs,
                                                               and has not been asked yet: see {!enter} *)
   mutable error : string option;                           (* a short error message when the request
@@ -85,7 +86,7 @@ let make ?body (req : H.request) : t =
   { req; incoming = body; started_at = Access.now (); status = 200; resp_headers = []; resp_body = ""; state = Unset;
     upgrade = None; stream = None; before_send = []; before_send_last = []; assigns = Assigns.empty; query_params = None;
     cookies = None; body_params = None; files = None; meth_override = None; ip_override = None;
-    scheme_override = None; path_params = []; guard = None; error = None; access_sink = None }
+    scheme_override = None; path_params = []; route = ""; guard = None; error = None; access_sink = None }
 
 (* ============================ server-facing consumption ====================== *)
 (* What the server reads off a finished conn to write the response. Not usually
@@ -333,6 +334,8 @@ let override_remote_ip (c : t) (ip : string) : t = c.ip_override <- Some ip; c
 let override_scheme (c : t) (s : string) : t = c.scheme_override <- Some s; c
 
 (* set the captured path params (used by a :param/route) *)
+let set_route c route = c.route <- route
+let route c = if c.route = "" then None else Some c.route
 let set_path_params (c : t) (ps : (string * string) list) : t = c.path_params <- ps; c
 
 (* ---- between a route and its handler ---- *)

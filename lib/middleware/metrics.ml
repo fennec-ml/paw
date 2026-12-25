@@ -1,13 +1,75 @@
-(* Metrics/telemetry — report (method, path, status, duration) once the response is finalized (via a
-   before_send hook). Declines (passes through). The duration comes from the ONE request timer
-   stamped on the conn at {!Conn.make} (see {!Access}) — this paw no longer grabs its own clock, so
-   the metric, the log line, and the response-time header all measure the same span. *)
+(* How many requests there were, and how long they took. The time is that of the request itself, the same as in the log. *)
 
-module H = Http
-
-let make (report : meth:string -> path:string -> status:int -> duration_ms:float -> unit) : Pipeline.t =
+let make report : Pipeline.t =
  fun c ->
-  let meth = H.string_of_meth (Conn.meth c) and path = Conn.path c in
+  let meth = Http.string_of_meth (Conn.meth c) and path = Conn.path c in
   Conn.before_send c (fun r ->
-      report ~meth ~path ~status:r.H.status ~duration_ms:(float_of_int (Conn.elapsed_us c) /. 1000.0);
+      report ~meth ~path ~status:r.Http.status ~duration_ms:(float_of_int (Conn.elapsed_us c) /. 1000.0);
       r)
+
+(* ---- for Prometheus ---- *)
+
+(* A client can ask for any path with any method, and each of them would be a row for ever. So a row has the route, and a method that is one. *)
+type row = { meth : string; route : string; status : int }
+
+module Rows = Map.Make (struct
+  type t = row
+
+  let compare a b = match compare a.route b.route with 0 -> compare (a.meth, a.status) (b.meth, b.status) | n -> n
+end)
+
+(* [fell.(i)] took no longer than the [i]th bound, and longer than those before *)
+type counts = { fell : int Atomic.t array; total_us : int Atomic.t }
+
+let usual = [ 0.001; 0.0025; 0.005; 0.01; 0.025; 0.05; 0.1; 0.25; 0.5; 1.; 2.5; 10. ]
+
+let rec counts_of rows bounds row =
+  let known = Atomic.get rows in
+  match Rows.find_opt row known with
+  | Some counts -> counts
+  | None ->
+    let counts = { fell = Array.init (Array.length bounds + 1) (fun _ -> Atomic.make 0); total_us = Atomic.make 0 } in
+    if Atomic.compare_and_set rows known (Rows.add row counts known) then counts else counts_of rows bounds row
+
+let escaped text =
+  let out = Buffer.create (String.length text) in
+  String.iter (function '\\' -> Buffer.add_string out {|\\|} | '"' -> Buffer.add_string out {|\"|} | '\n' -> Buffer.add_string out {|\n|} | c -> Buffer.add_char out c) text;
+  Buffer.contents out
+
+let written rows bounds ~more =
+  let out = Buffer.create 4096 in
+  let say fmt = Printf.bprintf out fmt in
+  let name = "http_request_duration_seconds" in
+  say "# HELP %s How long requests took, by route.\n# TYPE %s histogram\n" name name;
+  Rows.iter
+    (fun { meth; route; status } { fell; total_us } ->
+      let labels = Printf.sprintf {|method="%s",route="%s",status="%d"|} meth (escaped route) status in
+      let sum = ref 0 in
+      Array.iteri
+        (fun i n ->
+          sum := !sum + Atomic.get n;
+          say "%s_bucket{%s,le=\"%s\"} %d\n" name labels (if i < Array.length bounds then Printf.sprintf "%g" bounds.(i) else "+Inf") !sum)
+        fell;
+      say "%s_sum{%s} %.6f\n%s_count{%s} %d\n" name labels (float_of_int (Atomic.get total_us) /. 1e6) name labels !sum)
+    (Atomic.get rows);
+  say "# HELP ocaml_heap_bytes Memory that the garbage collector has from the system.\n# TYPE ocaml_heap_bytes gauge\nocaml_heap_bytes %d\n"
+    ((Gc.quick_stat ()).heap_words * (Sys.word_size / 8));
+  Buffer.add_string out (more ());
+  Buffer.contents out
+
+type prometheus = { count : Pipeline.t; page : Pipeline.t }
+
+let prometheus ?(bounds = usual) ?(more = fun () -> "") () =
+  let bounds = Array.of_list (List.sort_uniq compare bounds) and rows = Atomic.make Rows.empty in
+  let limits = Array.map (fun seconds -> int_of_float (seconds *. 1e6)) bounds in
+  let count c =
+    Conn.before_send c (fun r ->
+        let meth = match Conn.meth c with Http.Other _ -> "other" | meth -> Http.string_of_meth meth in
+        let counts = counts_of rows bounds { meth; route = Option.value (Conn.route c) ~default:""; status = r.Http.status } in
+        let took = Conn.elapsed_us c in
+        let rec fell i = if i < Array.length limits && took > limits.(i) then fell (i + 1) else i in
+        Atomic.incr counts.fell.(fell 0);
+        ignore (Atomic.fetch_and_add counts.total_us took);
+        r)
+  in
+  { count; page = (fun c -> Conn.send c ~headers:[ ("Cache-Control", "no-store") ] ~content_type:"text/plain; version=0.0.4; charset=utf-8" (written rows bounds ~more)) }

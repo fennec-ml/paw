@@ -7,11 +7,16 @@ let no_delay socket =
     (fun fd -> try Eio_unix.Fd.use_exn "tcp-nodelay" fd (fun fd -> Unix.setsockopt fd Unix.TCP_NODELAY true) with Unix.Unix_error _ -> ())
     (Eio_unix.Resource.fd_opt socket)
 
-let serve (dispatch : Dispatch.t) ?https socket address =
+let serve (dispatch : Dispatch.t) ?https ?(proxied = false) socket address =
   let remote_ip = match address with `Tcp (ip, _) -> Some (Ip.to_string ip) | `Unix _ -> None in
   try
     Eio.Switch.run @@ fun sw ->
     let peer = Peer.watched ~sw ~timeout:dispatch.patience.timeout socket in
+    let remote_ip = if not proxied then remote_ip else
+      match Patience.wait dispatch.patience (fun () -> Proxy_protocol.read peer) with
+      | Some from -> Option.fold from ~none:remote_ip ~some:Option.some
+      | None | (exception (End_of_file | Eio.Time.Timeout)) -> raise Peer.Gone
+    in
     let answer = Http1.serve dispatch ~sw ~peer ~remote_ip in
     match https with
     | None -> answer ~scheme:"http" (Peer.flow peer)

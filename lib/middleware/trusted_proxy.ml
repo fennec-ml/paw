@@ -33,8 +33,9 @@ let forwarded_proto c header =
 
 let make ?(trusted = default_trusted) ?(for_header = "x-forwarded-for") ?(proto_header = "x-forwarded-proto") () : Pipeline.t =
  fun c ->
-  match (Conn.req c).Http.remote_ip with
-  | Some peer when trusted peer ->
+  (* whoever comes over a socket that is a file has no address, and is on this machine *)
+  match Option.value (Conn.req c).Http.remote_ip ~default:"127.0.0.1" with
+  | peer when trusted peer ->
     let c = match client_ip trusted (forwarded_entries c for_header) with Some ip -> Conn.override_remote_ip c ip | None -> c in
     let c = match forwarded_proto c proto_header with Some s -> Conn.override_scheme c s | None -> c in
     c

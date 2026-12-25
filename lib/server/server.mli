@@ -30,6 +30,7 @@ val run :
   ?max_conns:int ->
   ?max_body:int ->
   ?held:(int * Unix.file_descr) list ->
+  ?proxied:bool ->
   ?parallelism:int ->
   ?dev:bool ->
   ?https:Https.t ->
@@ -43,7 +44,8 @@ val run :
     requests being answered finish, then close idle keep-alive connections and websockets — their
     clients reconnect to the next process; see {!Drain}). Prod: ONE routed port at every address of
     the machine, worker domains per core. Dev: the routed gateway + one forced convenience port per
-    endpoint, for this machine only. [PAW_HOST] and [PAW_PORT] say where else, see {!Listener}.
+    endpoint, for this machine only. [PAW_HOST] and [PAW_PORT] say where else, see {!Listener}, and
+    what systemd has opened for this process (a [.socket] unit) comes before both.
     Route tables compile ONCE here, never per request. Method-aware misses (405 + [Allow],
     auto-OPTIONS) are computed only after every endpoint declines — off the hot path.
 
@@ -71,6 +73,9 @@ val run :
     @param held             sockets that listen already, each with its port. Who starts servers one after the other can keep them
                             open in between, so that whoever comes meanwhile waits and is not refused. One whose port
                             is not needed is closed.
+    @param proxied          every connection begins with a line of its proxy that says who it is for (the PROXY protocol of HAProxy, of the
+                            load balancers of clouds, and of nginx for streams): for one that passes TLS on as it is. Whoever comes
+                            without it is let go, for else anybody could say so. Default: [PAW_PROXY_PROTOCOL], else no.
     @param parallelism      worker domains; auto (1 in dev, all cores in prod) or PAW_PARALLELISM.
     @param dev              dev mode; default from the build/env ({!Setting.is_dev}).
     @param https            where its certificate comes from, see {!Https}; absent = plain HTTP. In production

@@ -16,7 +16,7 @@ let%test "PAW_HOST is an address, or a name of some" =
   && match read ~dev:false "localhost" with Ok (At addresses) -> List.mem Unix.inet_addr_loopback addresses | _ -> false
 
 let%test "what is neither is told, and not taken for everywhere" =
-  read ~dev:false "10.0.0.0/8" = Error {|PAW_HOST is "10.0.0.0/8". That has to be an address of this machine, such as 127.0.0.1 or ::1, or a name of one|}
+  read ~dev:false "10.0.0.0/8" = Error {|PAW_HOST is "10.0.0.0/8". That has to be an address of this machine, such as 127.0.0.1 or ::1, a name of one, or unix:/path/of/a/socket|}
 
 let%test "the port: PAW_PORT, in production else PORT, else the usual one" =
   Support.with_env [ ("PAW_PORT", ""); ("PORT", "") ] (fun () -> port ~dev:true ~tls:false = Ok 4000 && port ~dev:false ~tls:false = Ok 80 && port ~dev:false ~tls:true = Ok 443)
@@ -63,3 +63,30 @@ let%test "an address of another machine is told" =
 let%test "the host of a url that reaches it" =
   List.map host [ Everywhere; At [ Unix.inet_addr_any ]; At [ Unix.inet6_addr_loopback; Unix.inet_addr_loopback ]; At [ six "192.168.1.5" ]; At [ six "fd00::7" ] ]
   = [ "localhost"; "localhost"; "localhost"; "192.168.1.5"; "[fd00::7]" ]
+
+let%test_unit "a socket that is a file" =
+  let folder = Filename.temp_dir "paw" "" in
+  let path = Filename.concat folder "app.sock" in
+  let refused what words = function Error (`Bad_plan why) -> Hunt_unit.check (what ^ ": " ^ why) (Support.contains why words) | _ -> Hunt_unit.check what false in
+  Fun.protect ~finally:(fun () -> (try Unix.unlink path with Unix.Unix_error _ -> ()); Unix.rmdir folder) @@ fun () ->
+  Support.with_env [ ("PAW_HOST", "unix:" ^ path) ] @@ fun () ->
+  let t = match of_env ~dev:false with Ok t -> t | Error why -> failwith why in
+  let first = match open_ t ~port:80 with Ok [ socket ] -> socket | _ -> failwith "it cannot be opened" in
+  let its_file = file_of t in
+  Hunt_unit.check "told" (told first = [ "unix:" ^ path ] && host t = "localhost");
+  refused "another server is there" "another server listens there" (open_ t ~port:80);
+  Unix.close first;
+  let second = match open_ t ~port:80 with Ok [ socket ] -> socket | _ -> failwith "what one has left behind is in the way" in
+  Hunt_unit.check "others may come" ((Unix.stat path).st_perm = 0o666);
+  if file_of t <> its_file then begin remove_file t its_file; Hunt_unit.check "one that is another server's by now stays" (Sys.file_exists path) end;
+  remove_file t (file_of t);
+  Hunt_unit.check "its own goes" (not (Sys.file_exists path));
+  Unix.close second;
+  Out_channel.with_open_bin path (fun out -> output_string out "a letter");
+  refused "a file that is none stays" "no socket can be made there" (open_ t ~port:80);
+  Hunt_unit.check "as it is" (In_channel.with_open_bin path In_channel.input_all = "a letter");
+  Hunt_unit.check "a path that is none" (Result.is_error (read ~dev:false "unix:app.sock"))
+
+let%test "sockets for another process are not ours" =
+  Support.with_env [ ("LISTEN_PID", "1"); ("LISTEN_FDS", "1") ] (fun () -> given () = [])
+  && Support.with_env [ ("LISTEN_PID", string_of_int (Unix.getpid ())); ("LISTEN_FDS", "0x1") ] (fun () -> given () = [])

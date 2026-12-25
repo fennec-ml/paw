@@ -25,7 +25,7 @@ type route = { meth : H.meth; path : string; handler : handler }
 
 type t = {
   static : (string, (H.meth * handler) list) Hashtbl.t; (* exact path -> handlers by method, decl order *)
-  dynamic : (H.meth * Paw_pattern.t * handler) list; (* in the order of declaration *)
+  dynamic : (H.meth * Paw_pattern.t * string * handler) list; (* in the order of declaration *)
 }
 
 (* compile a run of declared routes into the table. A duplicate (method, exact path) keeps the FIRST
@@ -37,7 +37,7 @@ let build (routes : route list) : t =
     (fun r ->
       let pattern = Paw_pattern.of_string r.path in
       match Paw_pattern.path pattern with
-      | None -> dynamic := (r.meth, pattern, r.handler) :: !dynamic
+      | None -> dynamic := (r.meth, pattern, r.path, r.handler) :: !dynamic
       | Some path ->
         let cur = match Hashtbl.find_opt static path with Some l -> l | None -> [] in
         if not (List.exists (fun (m, _) -> m = r.meth) cur) then Hashtbl.replace static path (cur @ [ (r.meth, r.handler) ]))
@@ -57,7 +57,7 @@ let conflicts (routes : route list) : string list =
 
 (* run the handler whose method satisfies [m] among a path's routes; decline (return the conn) if none
    does. Top-level + option-free, for the static fast path. *)
-let rec run_meth m conn = function [] -> conn | (rm, h) :: rest -> if Route_match.meth_matches rm m then Conn.enter conn h else run_meth m conn rest
+let rec run_meth m conn = function [] -> conn | (rm, h) :: rest -> if Route_match.meth_matches rm m then begin Conn.set_route conn (Conn.path conn); Conn.enter conn h end else run_meth m conn rest
 
 (* like {!run_meth} but reports "no method matched" so the caller can fall through to dynamic routes *)
 let rec find_meth m = function [] -> None | (rm, h) :: rest -> if Route_match.meth_matches rm m then Some h else find_meth m rest
@@ -65,8 +65,8 @@ let rec find_meth m = function [] -> None | (rm, h) :: rest -> if Route_match.me
 (* the first parameterised route matching the method and the path's names; declines (returns conn) if none *)
 let rec match_dynamic m names conn = function
   | [] -> conn
-  | (rm, pattern, h) :: rest ->
-    if Route_match.meth_matches rm m then (match Paw_pattern.read pattern names with Some ps -> Conn.enter (Conn.set_path_params conn ps) h | None -> match_dynamic m names conn rest)
+  | (rm, pattern, route, h) :: rest ->
+    if Route_match.meth_matches rm m then (match Paw_pattern.read pattern names with Some ps -> Conn.set_route conn route; Conn.enter (Conn.set_path_params conn ps) h | None -> match_dynamic m names conn rest)
     else match_dynamic m names conn rest
 
 (* the dispatch paw — built once, run per request *)
@@ -77,5 +77,5 @@ let dispatch (t : t) : handler =
   else fun conn ->
     let p = Conn.path conn and m = Conn.meth conn in
     match Hashtbl.find_opt t.static p with
-    | Some hs -> ( match find_meth m hs with Some h -> Conn.enter conn h | None -> match_dynamic m (Paw_path.split p) conn t.dynamic)
+    | Some hs -> ( match find_meth m hs with Some h -> Conn.set_route conn p; Conn.enter conn h | None -> match_dynamic m (Paw_path.split p) conn t.dynamic)
     | None -> match_dynamic m (Paw_path.split p) conn t.dynamic

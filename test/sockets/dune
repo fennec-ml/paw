@@ -1,0 +1,13 @@
+; A server that gets its socket from who starts it, as systemd does.
+
+(executable
+ (name server)
+ (modules server)
+ (libraries paw))
+
+(test
+ (name test_sockets)
+ (package paw)
+ (modules test_sockets)
+ (deps server.exe)
+ (libraries hunt.unit unix))

@@ -7,11 +7,13 @@
       | Error why, _ | _, Error why -> Error (`Bad_plan why)
     ]} *)
 
-(** One address, or every one. *)
+(** One address, or every one, or a socket that is a file. *)
 type t
 
 (** From [PAW_HOST]: an address of this machine, such as ["127.0.0.1"], ["192.168.1.5"] or ["fd00::7"], or a name of some, such as
-    ["localhost"]. ["0.0.0.0"] is every one of IPv4, and ["::"] is every one there is. An [Error] is a sentence that says what is wrong. *)
+    ["localhost"]. ["0.0.0.0"] is every one of IPv4, and ["::"] is every one there is. ["unix:/run/app.sock"] is
+    a file, for a proxy on this machine: who may come is said by the folder that it is in. An [Error] is a sentence that says what is
+    wrong. *)
 val of_env : dev:bool -> (t, string) result
 
 (** From [PAW_PORT]. In production else from [PORT], which many hosts set. Else the usual one: 4000 in development, 443 with TLS,
@@ -31,3 +33,15 @@ val told : Unix.file_descr -> string list
 
 (** The host of a URL that reaches it from this machine: ["localhost"], or the one address it has. *)
 val host : t -> string
+
+(** {1 A server's own end} *)
+
+(** Sockets that systemd has opened for this process ([.socket] units), or none. It is asked once. *)
+val given : unit -> Unix.file_descr list
+
+(** The file of a socket that was opened, to remove it once nobody listens there, unless another server has it by then. *)
+val file_of : t -> (string * int * int) option
+
+val remove_file : t -> (string * int * int) option -> unit
+
+val is_file : t -> bool

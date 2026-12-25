@@ -1,6 +1,6 @@
 (* Where a server listens, and the sockets it does that with. *)
 
-type t = Everywhere | At of Unix.inet_addr list
+type t = Everywhere | At of Unix.inet_addr list | Socket of string (* a file *)
 
 (* the addresses of a name, such as localhost: that is often one of IPv4 and one of IPv6 *)
 let named name =
@@ -9,14 +9,18 @@ let named name =
 
 let read ~dev = function
   | "" -> Ok (if dev then At [ Unix.inet_addr_loopback ] else Everywhere)
+  | host when String.starts_with ~prefix:"unix:" host ->
+    let path = String.sub host 5 (String.length host - 5) in
+    if String.starts_with ~prefix:"/" path then Ok (Socket path) else Error (Printf.sprintf "%s is %S. A socket has a whole path, as in unix:/run/app.sock" (Setting.name "HOST") host)
   | host -> (
     match Unix.inet_addr_of_string host with
     | address -> Ok (if address = Unix.inet6_addr_any then Everywhere else At [ address ])
     | exception Failure _ -> (
       match named host with
       | _ :: _ as addresses -> Ok (At addresses)
-      | [] -> Error (Printf.sprintf "%s is %S. That has to be an address of this machine, such as 127.0.0.1 or ::1, or a name of one" (Setting.name "HOST") host)))
+      | [] -> Error (Printf.sprintf "%s is %S. That has to be an address of this machine, such as 127.0.0.1 or ::1, a name of one, or unix:/path/of/a/socket" (Setting.name "HOST") host)))
 
+let is_file = function Socket _ -> true | Everywhere | At _ -> false
 let wanted_host () = Option.value (Setting.get "HOST") ~default:""
 let of_env ~dev = read ~dev (wanted_host ())
 
@@ -76,11 +80,36 @@ let at ~beside addresses port =
   in
   match List.fold_left add ([], None) addresses with [], Some why -> raise why | sockets, _ -> List.rev sockets
 
+(* The file of a server that is gone is still there, and nobody else can have its name until it is removed. *)
+let in_file path =
+  let place = Unix.ADDR_UNIX path in
+  let answers () =
+    let socket = Unix.socket ~cloexec:true PF_UNIX SOCK_STREAM 0 in
+    Fun.protect ~finally:(fun () -> Unix.close socket) (fun () -> match Unix.connect socket place with () -> true | exception Unix.Unix_error _ -> false)
+  in
+  (match Unix.lstat path with
+   | { st_kind = S_SOCK; _ } -> if answers () then raise (Unix.Unix_error (EADDRINUSE, "bind", path)) else Unix.unlink path
+   | _ -> raise (Unix.Unix_error (EEXIST, "bind", path))
+   | exception Unix.Unix_error (ENOENT, _, _) -> ());
+  let socket = Unix.socket ~cloexec:true PF_UNIX SOCK_STREAM 0 in
+  try
+    Unix.bind socket place;
+    (* the proxy is often another user. Who may come is said by the folder. *)
+    Unix.chmod path 0o666;
+    socket
+  with e -> Unix.close socket; raise e
+
 let listening sockets = try List.iter (fun socket -> Unix.listen socket waiting) sockets; sockets with e -> shut sockets; raise e
 
 let open_ ?(beside = false) ?(set_by = Setting.name "PORT") t ~port =
-  match listening (match t with Everywhere -> [ everywhere ~beside port ] | At addresses -> at ~beside addresses port) with
+  match
+    listening (match t with Everywhere -> [ everywhere ~beside port ] | At addresses -> at ~beside addresses port | Socket path -> [ in_file path ])
+  with
   | sockets -> Ok sockets
+  | exception Unix.Unix_error (EADDRINUSE, _, _) when is_file t ->
+    Error (`Bad_plan (Printf.sprintf "%s is %S, and another server listens there" (Setting.name "HOST") (wanted_host ())))
+  | exception Unix.Unix_error (why, _, _) when is_file t ->
+    Error (`Bad_plan (Printf.sprintf "%s is %S, and no socket can be made there: %s" (Setting.name "HOST") (wanted_host ()) (Unix.error_message why)))
   | exception Unix.Unix_error (EADDRINUSE, _, _) -> Error (`Port_in_use port)
   | exception Unix.Unix_error (EACCES, _, _) ->
     Error (`Bad_plan (Printf.sprintf "port %d needs more rights than this user has (on Linux those of root, or cap_net_bind_service). %s=8080 sets another one" port set_by))
@@ -96,8 +125,30 @@ let told socket =
   match Unix.getsockname socket with
   | Unix.ADDR_INET (address, port) when address = Unix.inet6_addr_any -> [ at Unix.inet_addr_any port; at address port ]
   | ADDR_INET (address, port) -> [ at address port ]
-  | ADDR_UNIX path -> [ path ]
+  | ADDR_UNIX path -> [ "unix:" ^ path ]
 
 let host = function
   | At (first :: _ as addresses) when not (List.exists (fun a -> a = Unix.inet_addr_any || a = Unix.inet_addr_loopback) addresses) -> in_url first
-  | Everywhere | At _ -> "localhost"
+  | Everywhere | At _ | Socket _ -> "localhost"
+
+(* ---- sockets of others ---- *)
+
+external as_file : int -> Unix.file_descr = "%identity"
+
+(* systemd passes them on from number 3, and says to whom: a program that this one starts is not meant. *)
+let given () =
+  let number name = Option.bind (Sys.getenv_opt name) Headers.number in
+  match (number "LISTEN_PID", number "LISTEN_FDS") with
+  | Some pid, Some many when pid = Unix.getpid () ->
+    Unix.putenv "LISTEN_PID" "";
+    let sockets = List.init (min many 1000) (fun i -> as_file (3 + i)) in
+    List.iter Unix.set_close_on_exec sockets;
+    sockets
+  | _ -> []
+
+(* Only the file that is ours: another server may have made one of the same name by now. *)
+let file_of = function
+  | Everywhere | At _ -> None
+  | Socket path -> ( match Unix.lstat path with { st_dev; st_ino; _ } -> Some (path, st_dev, st_ino) | exception Unix.Unix_error _ -> None)
+
+let remove_file t file = match file with Some (path, _, _) when file_of t = file -> ( try Unix.unlink path with Unix.Unix_error _ -> ()) | _ -> ()

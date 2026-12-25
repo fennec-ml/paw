@@ -20,13 +20,13 @@ let a_host_of (entry : _ Host_router.entry) =
 (* Each port with the endpoints that answer there. In production it is one, and the host of a request says which it is for. In
    development each endpoint has one more, which needs no name: there everything is as if a request had come for its host, so also who
    else answers for that. *)
-let doors ~dev plan router =
+let doors plan router =
   let by_host ~host = Host_router.route_all router ~host in
   let own index entry =
     let endpoints = by_host ~host:(a_host_of entry) in
     (Port_plan.endpoint_port plan ~index, fun ~host:_ -> endpoints)
   in
-  (Port_plan.gateway plan, by_host) :: (if dev then List.mapi own (Host_router.entries router) else [])
+  (Port_plan.gateway plan, by_host) :: (if Port_plan.count plan > 0 then List.mapi own (Host_router.entries router) else [])
 
 (* SIGINT and SIGTERM begin the end. A signal can come at any moment, so all that happens there is one byte into a pipe. The handlers are
    as they were before the pipe is closed, so that no later signal writes into a file that has its number by then. *)
@@ -66,6 +66,7 @@ let sockets ~dev ~held where port =
 (* Beside https the port of plain HTTP. What it is for can be done without, so a server that cannot have it goes on. *)
 let plain_door ~dev where plan https =
   let its_port = Port_plan.gateway plan in
+  if Listener.is_file where then None else
   match Https.plain_port https ~dev ~https:its_port with
   | Error why -> raise (Cannot_listen (`Bad_plan why))
   | Ok None -> None
@@ -77,33 +78,41 @@ let plain_door ~dev where plan https =
       Https.tell (why ^ ". So nobody who comes with plain HTTP is sent here, and no authority can look there whether a name is yours");
       None)
 
-let run ?(timeout = 30.) ?(request_timeout = 0.) ?(grace = 10.) ?(max_conns = 10_000) ?(max_body = 8 * 1024 * 1024) ?(held = []) ?parallelism ?dev ?https
+let run ?(timeout = 30.) ?(request_timeout = 0.) ?(grace = 10.) ?(max_conns = 10_000) ?(max_body = 8 * 1024 * 1024) ?(held = []) ?proxied ?parallelism ?dev ?https
     ?(on_error = Request_error.as_text) ?on_access ?(on_listen = fun (_ : Places.listening) -> ()) ~env router =
   let dev = match dev with Some dev -> dev | None -> Setting.is_dev () in
   Secret.check (); (* one that is missing ends the server here, and not the first request that needs it *)
+  let proxied = match proxied with Some it -> Ok it | None -> Result.map (Option.value ~default:false) (Setting.switch (Setting.name "PROXY_PROTOCOL")) in
   let tls = https <> None and entries = Host_router.entries router in
-  match Places.of_env ~dev ~tls entries with
-  | Error why -> Error (`Bad_plan why)
-  | Ok ((where, plan) as place) -> (
-    let doors = doors ~dev plan (Host_router.map Dispatch.compile router) in
+  match (Places.of_env ~dev ~tls entries, proxied) with
+  | Error why, _ | _, Error why -> Error (`Bad_plan why)
+  | Ok ((where, plan) as place), Ok proxied -> (
+    let doors = doors plan (Host_router.map Dispatch.compile router) in
     let clock = Eio.Stdenv.clock env and drain = Drain.create () in
     let answering ?https endpoints =
       let dispatch =
         { Dispatch.endpoints; max_body; clock; fs = Eio.Stdenv.fs env; patience = Patience.seconds (Eio.Stdenv.mono_clock env) timeout; request_timeout;
           on_error; on_access; drain }
       in
-      fun socket address -> Connection.no_delay socket; Connection.serve dispatch ?https socket address
+      fun socket address -> Connection.no_delay socket; Connection.serve dispatch ?https ~proxied socket address
     in
+    let given = Listener.given () and file = ref None in
+    Fun.protect ~finally:(fun () -> Listener.remove_file where !file) @@ fun () ->
     try
       Eio.Switch.run @@ fun sw ->
       (* one for a port that is not needed any more would let whoever comes there wait for ever *)
       List.iter (fun (port, socket) -> if not (List.mem_assoc port doors) then try Unix.close socket with Unix.Unix_error _ -> ()) held;
       let listen answer socket = ((Eio_unix.Net.import_socket_listening ~sw ~close_unix:true socket :> [ `Generic | `Unix ] Eio.Net.listening_socket_ty Eio.Resource.t), answer) in
-      let opened = List.map (fun (port, endpoints) -> (sockets ~dev ~held where port, answering ?https endpoints)) doors in
+      let opened =
+        match given with
+        | [] -> List.map (fun (port, endpoints) -> (sockets ~dev ~held where port, answering ?https endpoints)) doors
+        | sockets -> [ (sockets, answering ?https (snd (List.hd doors))) ]
+      in
+      file := Listener.file_of where;
       let redirect answer = answering (fun ~host:_ -> [ { Dispatch.handler = answer; allowed = (fun ~path:_ -> []); body = (fun _ _ -> None) } ]) in
       let plain = Option.to_list (Option.map (fun (sockets, answer) -> (sockets, redirect answer)) (Option.bind https (plain_door ~dev where plan))) in
       let told doors = List.concat_map (fun (sockets, _) -> List.concat_map Listener.told sockets) doors in
-      let listening = { Places.addresses = told opened; plain = told plain; urls = (if dev then Places.urls ~tls place entries else []) } in
+      let listening = { Places.addresses = told opened; plain = told plain; urls = (if given = [] then Places.urls ~tls place entries else []) } in
       let sockets = List.concat_map (fun (sockets, answer) -> List.map (listen answer) sockets) (opened @ plain) in
       (* First nobody new is let in. Once nothing is being answered any more the rest is closed: websockets, and connections on which
          nothing is asked. A browser comes back to the next server. *)

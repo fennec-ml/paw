@@ -79,6 +79,8 @@ let linger t flow ~clock ~(patience : Patience.t) =
   in
   try Eio.Time.with_timeout_exn clock farewell take with End_of_file | Eio.Time.Timeout | Eio.Io _ -> ()
 
+let pass_over t n = t.ahead <- Cstruct.shift t.ahead n
+
 let rec beginning t ~whole =
   let so_far = Cstruct.to_string t.ahead in
   if whole so_far then so_far

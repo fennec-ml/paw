@@ -4,7 +4,7 @@ type listening = { addresses : string list; plain : string list; urls : (string 
 
 let in_words { addresses; plain; urls } =
   let rec listed = function [] -> "" | [ one ] -> one | [ one; other ] -> one ^ " and " ^ other | one :: others -> one ^ ", " ^ listed others in
-  let own address = List.exists ((fun own -> String.starts_with ~prefix:own address)) [ "127."; "[::1]" ] in
+  let own address = List.exists ((fun own -> String.starts_with ~prefix:own address)) [ "127."; "[::1]"; "unix:" ] in
   String.concat ""
     [
       "serving ";
@@ -21,9 +21,10 @@ let of_env ~dev ~tls entries =
   let ( let* ) = Result.bind in
   let* where = Listener.of_env ~dev in
   let* base = Listener.port ~dev ~tls in
-  let* plan = Port_plan.of_base ~base ~count:(if dev then List.length entries else 0) in
+  let* plan = Port_plan.of_base ~base ~count:(if dev && not (Listener.is_file where) then List.length entries else 0) in
   Ok (where, plan)
 
 let urls ~tls (where, plan) entries =
+  if Port_plan.count plan = 0 then [] else
   let url index = Printf.sprintf "%s://%s:%d" (if tls then "https" else "http") (Listener.host where) (Port_plan.endpoint_port plan ~index) in
   List.mapi (fun index (entry : _ Host_router.entry) -> (entry.name, url index)) entries
