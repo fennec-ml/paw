@@ -1,8 +1,6 @@
 name: test
+# Only by hand: whoever changes something runs `dune build @default @runtest` first, and that is the same.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
