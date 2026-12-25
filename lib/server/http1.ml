@@ -70,8 +70,9 @@ let websocket t conn { Conn.setup; origins; protocols; max_message } =
       Response_writer.switch_protocols t.w resp;
       Ok
         (fun () ->
-          Ws_connection.serve ~sw:t.sw ~clock:t.dispatch.clock ~came:(fun () -> Peer.came t.peer) ~compressed ?protocol ~max_message
-            ~failed:(Dispatch.websocket_failed t.dispatch conn) t.r t.w setup;
+          Drain.websocket t.dispatch.drain (fun () ->
+              Ws_connection.serve ~sw:t.sw ~clock:t.dispatch.clock ~came:(fun () -> Peer.came t.peer) ~compressed ?protocol ~max_message
+                ~leaving:(Drain.over t.dispatch.drain) ~failed:(Dispatch.websocket_failed t.dispatch conn) t.r t.w setup);
           close_slowly t))
 
 (* The app would see an empty form, and whoever has sent it would look for the mistake there. *)

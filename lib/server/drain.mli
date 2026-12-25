@@ -47,3 +47,14 @@ val begin_stop : t -> unit
 (** Block until no request is in flight and no fresh connection is waiting for its first request
     (that one bounded by {!first_request_grace}), or [grace] seconds pass. *)
 val quiet : t -> clock:_ Eio.Time.clock -> grace:float -> unit
+
+(** {1 Websockets} *)
+
+(** One lasts as long as this function. *)
+val websocket : t -> (unit -> 'a) -> 'a
+
+(** Resolved when they are to end. *)
+val over : t -> unit Eio.Promise.t
+
+(** Ends them, and waits a moment until each has told its client so. *)
+val close_websockets : t -> clock:_ Eio.Time.clock -> unit

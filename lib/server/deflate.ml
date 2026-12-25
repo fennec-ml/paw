@@ -19,4 +19,17 @@ let compress ?(first = true) text =
     if String.ends_with ~suffix:tail out then String.sub out 0 (String.length out - 4) else out
   end
 
+(* The same text often goes to many clients, one after the other. It is the very same one then, so nobody has to compare its letters. *)
+let last = Domain.DLS.new_key (fun () -> ref ("", ""))
+let most_kept = 1024 * 1024
+
+let once text =
+  let known = Domain.DLS.get last in
+  if text == fst !known then snd !known
+  else begin
+    let out = compress text in
+    if String.length text <= most_kept then known := (text, out);
+    out
+  end
+
 let decompress ?at_most text = Flate.using inflaters (fun stream -> Flate.reset stream; Flate.run ?at_most stream (text ^ tail) No_flush)

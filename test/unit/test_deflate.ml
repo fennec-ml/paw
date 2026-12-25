@@ -49,3 +49,8 @@ let%test "an inflate bomb is refused as it grows, and the next message is unaffe
   String.length bomb < 16_384
   && (match decompress ~at_most:100_000 bomb with _ -> false | exception Flate.Too_large -> true)
   && decompress ~at_most:100_000 (compress "fine") = "fine"
+
+let%test "one text for many clients is compressed once" =
+  let text = String.concat "," (List.init 500 string_of_int) in
+  let first = once text in
+  first == once text && once (text ^ "") = first && first = compress text && once "" = compress ""

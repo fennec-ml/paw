@@ -18,6 +18,7 @@
     @param came how many bytes have come from the client so far: a sign that it is there, also in the middle of a long message
     @param ping_every how often the client is asked whether it is there, in seconds (30)
     @param mask makes four bytes that nobody can guess for each frame, on the side of a client: {!Client.websocket}
+    @param leaving when it is resolved, this side goes away (1001)
     @param protocol what was agreed on, for {!Ws_channel.t}
     @param max_message the largest that is taken; a larger one closes the websocket (1009)
     @param compressed what was agreed on (permessage-deflate): nothing, or that each message is compressed by itself, or that they
@@ -29,6 +30,7 @@ val serve :
   came:(unit -> int) ->
   ?ping_every:float ->
   ?mask:(unit -> string) ->
+  ?leaving:unit Eio.Promise.t ->
   ?protocol:string ->
   ?max_message:int ->
   compressed:[ `No | `Each | `Together ] ->

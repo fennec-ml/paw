@@ -223,3 +223,22 @@ let%test_unit "at a socket that is a file, which is gone afterwards" =
       Unix.kill (Unix.getpid ()) Sys.sigterm);
   Hunt_unit.check "nothing is left behind" (Sys.readdir folder = [||]);
   Unix.rmdir folder
+
+let%test_unit "a websocket is told that the server goes away, and one that does not listen holds nobody up [budget 1s: a farewell]" =
+  let port = free_port_ () in
+  at_ port @@ fun () ->
+  Eio_main.run @@ fun env ->
+  let clock = Eio.Stdenv.clock env and net = Eio.Stdenv.net env in
+  let endpoint = Endpoint.make ~name:"t" () |> Endpoint.use (Websocket.make "/ws" (fun ch -> ch.send "hello")) in
+  let router = match Host_router.build [ ("t", [ "*" ], endpoint) ] with Ok router -> router | Error _ -> assert false in
+  let why = ref (0, "") and began = ref 0. in
+  Eio.Switch.run (fun sw ->
+      let listening, ready = Eio.Promise.create () in
+      Eio.Fiber.fork ~sw (fun () -> ignore (run ~dev:false ~parallelism:1 ~on_listen:(fun _ -> Eio.Promise.resolve ready ()) ~env router));
+      Eio.Promise.await listening;
+      let deaf = Eio.Net.connect ~sw net (`Tcp (Eio.Net.Ipaddr.V4.loopback, port)) in
+      Eio.Flow.copy_string "GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n" deaf;
+      let stop _ = began := Eio.Time.now clock; Unix.kill (Unix.getpid ()) Sys.sigterm in
+      why := Client.websocket ~net ~clock (Printf.sprintf "ws://127.0.0.1:%d/ws" port) (fun ws -> ws.on_text <- stop);
+      Hunt_unit.check "at once" (Eio.Time.now clock -. !began < 0.5));
+  Hunt_unit.check (Printf.sprintf "%d" (fst !why)) (fst !why = 1001)

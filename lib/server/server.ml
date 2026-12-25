@@ -122,6 +122,7 @@ let run ?(timeout = 30.) ?(request_timeout = 0.) ?(grace = 10.) ?(max_conns = 10
           Fun.protect ~finally:undo (fun () -> Eio.Fiber.first await_signal (fun () -> Eio.Promise.await (Drain.stopped drain)));
           Drain.begin_stop drain;
           Drain.quiet drain ~clock ~grace;
+          Drain.close_websockets drain ~clock;
           Eio.Promise.resolve tell_quiet ());
       let accept () =
         Acceptor.run ~domain_mgr:(Eio.Stdenv.domain_mgr env) ~domains:(domains ~dev parallelism) ~clock ~places:(Eio.Semaphore.make max_conns)
