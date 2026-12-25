@@ -32,6 +32,16 @@ let parse_header (h : string) : (string * string) list =
    [Secure] per the spec. *)
 let to_set_cookie ~name ~value ?(path = "/") ?domain ?max_age ?expires ?(secure = false)
     ?(http_only = true) ?(same_site = Lax) () : string =
+  let check what text fits =
+    if not (String.for_all fits text) then
+      invalid_arg (Printf.sprintf "Cookie: %S cannot be the %s of a cookie. Http.percent_encode makes of any text one that can." text what)
+  in
+  let is_plain c = c <> ';' && Char.code c >= 0x20 && Char.code c <> 0x7f in
+  check "name" name (fun c -> is_plain c && not (String.contains " \",/:<=>?@[\\]{}()" c));
+  if name = "" then invalid_arg "Cookie: it needs a name";
+  check "value" value is_plain;
+  check "path" path is_plain;
+  Option.iter (fun domain -> check "domain" domain is_plain) domain;
   let b = Buffer.create 64 in
   Buffer.add_string b name;
   Buffer.add_char b '=';

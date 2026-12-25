@@ -72,6 +72,9 @@ val utf_8 : string -> string
 (** The text itself if it is one, and U+FFFD in place of bytes that are no letter: what a browser makes of them. *)
 
 val percent_encode : string -> string
+
+(** What {!parse_query} reads: ["name=Ada%20L&born=1815"]. *)
+val encode_query : (string * string) list -> string
 (** Escape everything but the RFC 3986 unreserved set ([A-Za-z0-9-_.~]). *)
 
 val parse_query : string -> (string * string) list

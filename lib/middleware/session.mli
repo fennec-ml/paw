@@ -1,83 +1,78 @@
-(** Sessions (Dream-grade). A small [string -> string] map per request for login state,
-    flash messages, CSRF-related state, preferences, and other data that must survive across
-    requests.
-
-    Two stores: the default {b signed-cookie} store (stateless — the signed data rides in
-    the cookie, so it scales horizontally for free) and an optional {b server-side} store
-    ([?store]) where the cookie holds only a signed id. Either way a session has a
-    [lifetime]: expired sessions load empty and a past-half-life session is auto-refreshed.
-    Add {!make} early, read/write with {!get}/{!set} downstream. Constant-time verify.
-
-    Use sessions for signed cookie-backed request-to-request state such as "remember the
-    logged-in user". Use {!Conn.set_cookie} / {!Conn.delete_cookie} for a
-    single unsessioned response cookie.
+(** A few values for each visitor, from one request to the next, such as who has signed in.
 
     {[
-      Endpoint.pipe [ Session.make ~secret () ]
+      Paw.endpoint ()
+      |> Paw.use (Session.make ())
+      |> Paw.post "/login" (fun c -> Paw.redirect "/" (Session.set (Session.renew c) "user" (user_of c)))
+      |> Paw.post "/logout" (fun c -> Paw.redirect "/" (Session.clear c))
+      |> Paw.get "/" (fun c -> Paw.text ("Hello " ^ Option.value (Session.get c "user") ~default:"stranger") c)
+    ]}
 
-      (* downstream: record + read the logged-in user *)
-      let conn = Session.set conn "user_id" "42"
-      let who = Session.get conn "user_id"
-    ]} *)
+    They are in the visitor's own cookie, signed, so the server keeps nothing, and any number of servers can share the work. The visitor
+    can read them (unless they are [encrypted]) but not change them. Whoever has kept an old cookie can come back with it until its time
+    is over, also after a logout. Where that matters, or for more than 4 KB, there is a {!store}: the cookie has only a key then.
 
-(** Sign a payload: ["<b64 payload>.<b64 hmac>"] (also usable as a generic signed token). *)
-val sign : secret:string -> string -> string
+    Who only looks gets no cookie. One that is used is renewed after half its time. *)
 
-(** Verify a signed token (constant-time), returning the payload if the signature holds. *)
-val verify : secret:string -> string -> string option
-
-(** A server-side session store (keyed by session id). Provide your own (Redis, SQL, …) or
-    use {!memory_store}. *)
+(** Where the values are kept, by the key that is in the cookie: a database, or {!memory_store}. *)
 type store = {
   load : string -> (string * string) list option;
-  save : string -> (string * string) list -> unit;
+  save : string -> (string * string) list -> unit;  (** also when nothing has changed, after half its time: it lasts that much longer *)
   delete : string -> unit;
 }
 
-(** A process-local, Mutex-guarded (domain-safe) in-memory store with a [ttl] (default 1 day)
-    after which an idle session is evicted. *)
-val memory_store : ?ttl:float -> unit -> store
-
-(** Whether {!make} ran upstream on this conn (so {!get}/{!set} are meaningful). A dependent
-    paw can use this to fail loudly on a misordered pipeline. *)
-val active : Conn.t -> bool
-
-(** A session value, if {!make} ran and the key is set. Typical login checks read a user id
-    or account id here in downstream handlers or matched-route middleware. *)
-val get : Conn.t -> string -> string option
-
-(** The session map (reserved ["_"]-prefixed keys hidden). *)
-val get_all : Conn.t -> (string * string) list
-
-(** Set a value (returns the same conn, for piping). Use after successful login or any handler
-    that changes request-to-request state; the session paw writes the refreshed signed cookie at
-    the end of the response. *)
-val set : Conn.t -> string -> string -> Conn.t
-
-(** Remove one key. *)
-val delete : Conn.t -> string -> Conn.t
-
-(** Empty the session. *)
-val clear : Conn.t -> Conn.t
-
-(** The session paw. [secret] signs the cookie (default: the app secret's session key,
-    resolved on first use and by the server before it binds, so building the paw at module load is
-    fine — production needs [PAW_SECRET], see {!Secret}); [lifetime] is the max age (seconds, default
-    1 day). With [store], the cookie holds a signed id and the data lives server-side;
-    without it, the cookie holds the signed data. [secure] defaults to
-    {!Conn.over_https}; the cookie is HttpOnly + SameSite=Lax by default.
-
-    Put this paw before handlers that call {!get}, {!set}, {!delete}, or {!clear}. It only
-    enables the session; it does not require a login by itself. Pair it with an auth paw or
-    handler logic when protecting routes. *)
+(** @param secret what the cookie is signed with, 16 bytes or more. Without it that is made of [PAW_SECRET], see {!Secret}.
+    @param cookie its name, ["_paw_session"] without it
+    @param domain the cookie is for all hosts below this one, too
+    @param lifetime so many seconds without a visit, and it is over (default: a day)
+    @param same_site see {!Cookie}; [Lax] without it
+    @param secure without it, when the request came over HTTPS
+    @param encrypted the visitor cannot read it, either. One that was only signed still counts.
+    @param store where the values are kept, instead of in the cookie *)
 val make :
   ?secret:string ->
   ?cookie:string ->
   ?path:string ->
+  ?domain:string ->
   ?lifetime:float ->
   ?same_site:Cookie.same_site ->
   ?http_only:bool ->
   ?secure:bool ->
+  ?encrypted:bool ->
   ?store:store ->
   unit ->
   Pipeline.t
+
+(** {1 In a handler} *)
+
+val get : Conn.t -> string -> string option
+
+(** All but those whose name begins with [_], which are for paws. *)
+val get_all : Conn.t -> (string * string) list
+
+(** The functions that change something raise [Failure] where no {!make} came before. Nothing is kept of what a handler did that fails. *)
+
+val set : Conn.t -> string -> string -> Conn.t
+
+val delete : Conn.t -> string -> Conn.t
+
+(** Everything is gone, and the cookie, too. *)
+val clear : Conn.t -> Conn.t
+
+(** The same values under another key, and the old one is worth nothing any more. For every login: somebody may have given the visitor
+    a key that they know, too. Without a store there is no key, and nothing to do. *)
+val renew : Conn.t -> Conn.t
+
+(** Whether {!make} came before. *)
+val active : Conn.t -> bool
+
+(** {1 Stores} *)
+
+(** One in the memory of this process, for a single server that may forget them when it starts anew.
+    @param ttl so many seconds after the last {!store.save} it forgets one (default: a day) *)
+val memory_store : ?ttl:float -> unit -> store
+
+(** {1 Tokens} the same as {!Token.sign} and {!Token.verify} *)
+
+val sign : secret:string -> string -> string
+val verify : secret:string -> string -> string option

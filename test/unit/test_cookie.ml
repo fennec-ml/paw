@@ -41,3 +41,12 @@ let%test_unit "set-cookie full options" =
 let%test "set-cookie None implies Secure" =
   let s = to_set_cookie ~name:"k" ~value:"v" ~same_site:None_ () in
   Hunt_unit.contains s "Secure" && Hunt_unit.contains s "SameSite=None"
+
+let%test_unit "no value says more than the cookie's value" =
+  let refused what make = Hunt_unit.check what (match make () with (_ : string) -> false | exception Invalid_argument _ -> true) in
+  refused "another attribute" (fun () -> to_set_cookie ~name:"theme" ~value:"dark; Domain=example.com" ());
+  refused "another header" (fun () -> to_set_cookie ~name:"theme" ~value:"dark\r\nX: y" ());
+  refused "a name with a value in it" (fun () -> to_set_cookie ~name:"a=b" ~value:"c" ());
+  refused "no name" (fun () -> to_set_cookie ~name:"" ~value:"c" ());
+  refused "a path" (fun () -> to_set_cookie ~name:"a" ~value:"c" ~path:"/; Secure" ());
+  Hunt_unit.check "what browsers take is taken" (Hunt_unit.contains (to_set_cookie ~name:"a" ~value:{|{"b": 1, "c": "d"}|} ()) {|a={"b": 1, "c": "d"}; Path=/|})

@@ -4,14 +4,7 @@
 
 (* one CSPRNG prefix per process (hex of 4 random bytes), so ids from different runs/domains
    never collide; the Atomic counter makes them unique within the process *)
-let prefix =
-  let bytes =
-    try
-      let ic = open_in_bin "/dev/urandom" in
-      Fun.protect ~finally:(fun () -> close_in_noerr ic) (fun () -> really_input_string ic 4)
-    with _ -> "seed"
-  in
-  String.concat "" (List.init (String.length bytes) (fun i -> Printf.sprintf "%02x" (Char.code bytes.[i])))
+let prefix = String.sub (Digest.to_hex (Digest.string (Token.random 16))) 0 8
 
 let counter = Atomic.make 0
 let key : string Assigns.key = Assigns.key "paw.request_id"

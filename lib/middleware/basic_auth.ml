@@ -3,14 +3,6 @@
 
 let lower = String.lowercase_ascii
 
-(* constant-time string equality (no early exit) — for comparing credentials *)
-let constant_eq (a : string) (b : string) : bool =
-  String.length a = String.length b
-  &&
-  let acc = ref 0 in
-  String.iteri (fun i ch -> acc := !acc lor (Char.code ch lxor Char.code b.[i])) a;
-  !acc = 0
-
 (* the auth scheme is case-insensitive (RFC 7617): accept "Basic ", "basic ", "BASIC " *)
 let strip_basic (v : string) : string option =
   if String.length v >= 6 && lower (String.sub v 0 6) = "basic " then
@@ -29,7 +21,7 @@ let make ~username ~password ?(realm = "Restricted") () : Pipeline.t =
     match Option.bind (Conn.req_header c "authorization") strip_basic with
     | Some enc -> (
       match Base64.decode enc with
-      | Ok creds -> constant_eq creds (username ^ ":" ^ password)
+      | Ok creds -> Token.same creds (username ^ ":" ^ password)
       | Error _ -> false)
     | None -> false
   in

@@ -32,7 +32,7 @@ let refuse t status why =
   if status = 408 (* nothing comes *) then Eio.Buf_write.flush t.w else close_slowly t
 
 (* sends what is in memory *)
-let send t ?error conn resp ~keep_alive =
+let send_as_it_is t ?error conn resp ~keep_alive =
   let resp = Dispatch.finished t.dispatch conn resp in
   Response_writer.whole t.w resp ~keep_alive;
   Dispatch.log t.dispatch conn ?error ~status:resp.status ~bytes:(String.length resp.body);
@@ -40,19 +40,39 @@ let send t ?error conn resp ~keep_alive =
   if not (keep_alive && Eio.Buf_read.buffered_bytes t.r > 0) || Eio.Buf_write.pending_bytes t.w > burst then Eio.Buf_write.flush t.w;
   keep_alive
 
+let send t ?error conn resp ~keep_alive =
+  match Dispatch.hooked t.dispatch conn resp with Ok resp | Error resp -> send_as_it_is t ?error conn resp ~keep_alive
+
 (* sends what is not, while it is read or made *)
 let send_stream t conn stream ~keep_alive =
   let req = Conn.req conn in
-  let resp = Dispatch.hooked conn (Conn.resp_skeleton conn) in
-  let sent = ref 0 in
-  let log ?error status = Dispatch.log t.dispatch conn ?error ~status ~bytes:!sent in
-  match Response_writer.stream t.w t.flow ~fs:t.dispatch.fs ~req ~resp ~keep_alive ~sent stream with
-  | status, Whole -> log status; keep_alive
-  | status, Cut error -> log ?error status; false
-  | _, Nothing None -> send t conn (t.dispatch.on_error (No_route req)) ~keep_alive
-  | _, Nothing (Some (e, backtrace)) -> send t ~error:(Access.failure e backtrace) conn (t.dispatch.on_error (Handler_exception (e, req))) ~keep_alive
-  | _, Refused why -> send t ~error:why conn (t.dispatch.on_error (No_route req)) ~keep_alive
-  | exception e -> log resp.status; raise e (* the client is gone, which is how most event streams end *)
+  match Dispatch.hooked t.dispatch conn (Conn.resp_skeleton conn) with
+  | Error resp -> send_as_it_is t conn resp ~keep_alive
+  | Ok resp -> (
+    let sent = ref 0 in
+    let log ?error status = Dispatch.log t.dispatch conn ?error ~status ~bytes:!sent in
+    match Response_writer.stream t.w t.flow ~fs:t.dispatch.fs ~req ~resp ~keep_alive ~sent stream with
+    | status, Whole -> log status; keep_alive
+    | status, Cut error -> log ?error status; false
+    | _, Nothing None -> send t conn (t.dispatch.on_error (No_route req)) ~keep_alive
+    | _, Nothing (Some (e, backtrace)) -> send t ~error:(Access.failure e backtrace) conn (t.dispatch.on_error (Handler_exception (e, req))) ~keep_alive
+    | _, Refused why -> send t ~error:why conn (t.dispatch.on_error (No_route req)) ~keep_alive
+    | exception e -> log resp.status; raise e (* the client is gone, which is how most event streams end *))
+
+(* what the connection is from here on, or the answer that it does not become that *)
+let websocket t conn { Conn.setup; origins; protocols; max_message } =
+  match Ws_handshake.answer ?origins ~protocols ~host:(Conn.host conn) (Conn.req conn) with
+  | Error resp -> Error resp
+  | Ok { compressed; protocol; headers } -> (
+    match Dispatch.hooked t.dispatch conn { status = 101; headers = headers @ Conn.resp_headers conn; body = "" } with
+    | Error resp -> Error resp
+    | Ok resp ->
+      Response_writer.switch_protocols t.w resp;
+      Ok
+        (fun () ->
+          Ws_connection.serve ~sw:t.sw ~clock:t.dispatch.clock ~came:(fun () -> Peer.came t.peer) ~compressed ?protocol ~max_message
+            ~failed:(Dispatch.websocket_failed t.dispatch conn) t.r t.w setup;
+          close_slowly t))
 
 (* The app would see an empty form, and whoever has sent it would look for the mistake there. *)
 let check_form headers =
@@ -99,17 +119,8 @@ let answer t head framing =
     | Some _ -> close_slowly t; `End
   in
   match (Conn.websocket conn, Conn.stream conn) with
-  | Some { setup; origins; protocols; max_message }, _ -> (
-    match if left_over () = None then Ws_handshake.answer ?origins ~protocols ~host:(Conn.host conn) req else Error (Http.text ~status:400 "A websocket does not begin with a body") with
-    | Error resp -> after (send t conn resp ~keep_alive)
-    | Ok { compressed; protocol; headers } ->
-      Response_writer.switch_protocols t.w (Dispatch.hooked conn { status = 101; headers = headers @ Conn.resp_headers conn; body = "" });
-      let session () =
-        Ws_connection.serve ~sw:t.sw ~clock:t.dispatch.clock ~came:(fun () -> Peer.came t.peer) ~compressed ?protocol ~max_message
-          ~failed:(Dispatch.websocket_failed t.dispatch conn) t.r t.w setup;
-        close_slowly t
-      in
-      `Websocket session)
+  | Some _, _ when left_over () <> None -> after (send t conn (Http.text ~status:400 "A websocket does not begin with a body") ~keep_alive)
+  | Some wanted, _ -> ( match websocket t conn wanted with Ok session -> `Websocket session | Error resp -> after (send t conn resp ~keep_alive))
   | None, Some stream -> after (send_stream t conn stream ~keep_alive)
   | None, None -> after (send t conn (Dispatch.answered conn) ~keep_alive)
 

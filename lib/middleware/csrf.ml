@@ -20,32 +20,10 @@ let now () = Unix.gettimeofday ()
 
 (* the app signing secret the {!make} paw stashes on the conn, so {!token} needs no [~secret] at the
    call site (the form-render path reads it from the request) *)
-let secret_key : string Assigns.key = Assigns.key "paw.csrf"
-
-let b64e (s : string) : string = Base64.encode_string ~alphabet:Base64.uri_safe_alphabet ~pad:false s
-
-let b64d (s : string) : string option =
-  match Base64.decode ~alphabet:Base64.uri_safe_alphabet ~pad:false s with Ok x -> Some x | Error _ -> None
-
-let hmac ~(secret : string) (msg : string) : string =
-  Digestif.SHA256.(to_raw_string (hmac_string ~key:secret msg))
-
-let secure_random (n : int) : string =
-  match open_in_bin "/dev/urandom" with
-  | ic -> Fun.protect ~finally:(fun () -> close_in_noerr ic) (fun () -> really_input_string ic n)
-  | exception Sys_error msg ->
-    (* fail CLOSED: never weaken a CSRF secret with a non-CSPRNG fallback *)
-    failwith ("Paw: secure randomness unavailable (/dev/urandom): " ^ msg)
+let secret_key : Secret.keys Assigns.key = Assigns.key "paw.csrf"
 
 let xor (a : string) (b : string) : string =
   String.mapi (fun i ch -> Char.chr (Char.code ch lxor Char.code b.[i])) a
-
-let constant_eq (a : string) (b : string) : bool =
-  String.length a = String.length b
-  &&
-  let acc = ref 0 in
-  String.iteri (fun i ch -> acc := !acc lor (Char.code ch lxor Char.code b.[i])) a;
-  !acc = 0
 
 (* CSRF stores its per-session secret in the session, so a session paw MUST run first. A
    misordered pipeline would otherwise fail silently (tokens unverifiable, every POST 403) —
@@ -56,16 +34,16 @@ let require_session (c : Conn.t) : unit =
 
 (* the per-session CSRF secret, creating + storing one if absent (for {!token}) *)
 let session_secret (c : Conn.t) : string =
-  match Option.bind (Session.get c session_key) b64d with
+  match Option.bind (Session.get c session_key) Token.of_url with
   | Some raw when String.length raw = token_len -> raw
   | _ ->
-    let raw = secure_random token_len in
-    ignore (Session.set c session_key (b64e raw));
+    let raw = Token.random token_len in
+    ignore (Session.set c session_key (Token.to_url raw));
     raw
 
 (* the per-session CSRF secret WITHOUT creating one (for {!verify}) *)
 let session_secret_opt (c : Conn.t) : string option =
-  match Option.bind (Session.get c session_key) b64d with
+  match Option.bind (Session.get c session_key) Token.of_url with
   | Some raw when String.length raw = token_len -> Some raw
   | _ -> None
 
@@ -79,14 +57,14 @@ let token ?secret ?(valid_for = 3600.) (c : Conn.t) : string =
     | Some s -> s
     | None -> (
         match Conn.get c secret_key with
-        | Some s -> s
+        | Some keys -> keys.now
         | None -> failwith "Paw.Csrf: no secret on the conn — add Csrf.make to the pipeline")
   in
   let raw = session_secret c in
-  let mask = secure_random token_len in
-  let masked = b64e (mask ^ xor mask raw) in
+  let mask = Token.random token_len in
+  let masked = Token.to_url (mask ^ xor mask raw) in
   let payload = Printf.sprintf "%s|%.0f" masked (now () +. valid_for) in
-  payload ^ "." ^ b64e (hmac ~secret payload)
+  payload ^ "." ^ Token.to_url (Token.mac ~secret payload)
 
 (* [token_opt c] is [Some] a token when the conn can mint one (the Csrf+Session paws ran), else
    [None] — so a form renderer embeds a CSRF field only when CSRF is actually active, without raising. *)
@@ -101,7 +79,7 @@ let verify ~(secret : string) (c : Conn.t) (tok : string) : outcome =
   | None -> Invalid
   | Some i ->
     let payload = String.sub tok 0 i and sig_ = String.sub tok (i + 1) (String.length tok - i - 1) in
-    if not (constant_eq sig_ (b64e (hmac ~secret payload))) then Invalid
+    if not (Token.same sig_ (Token.to_url (Token.mac ~secret payload))) then Invalid
     else (
       match String.index_opt payload '|' with
       | None -> Invalid
@@ -112,10 +90,10 @@ let verify ~(secret : string) (c : Conn.t) (tok : string) : outcome =
         | None -> Invalid
         | Some exp when now () > exp -> Expired
         | Some _ -> (
-          match (b64d masked_b64, session_secret_opt c) with
+          match (Token.of_url masked_b64, session_secret_opt c) with
           | Some s, Some raw when String.length s = 2 * token_len ->
             let mask = String.sub s 0 token_len and m = String.sub s token_len token_len in
-            if constant_eq (xor mask m) raw then Ok else Wrong_session
+            if Token.same (xor mask m) raw then Ok else Wrong_session
           | _, None -> Wrong_session
           | _ -> Invalid)))
 
@@ -127,23 +105,23 @@ let make ?secret ?(field = "_csrf_token") ?(header = "x-csrf-token")
   let key =
     match secret with
     | Some s ->
-      if String.length s < 16 then
+      if String.length s < Secret.at_least then
         invalid_arg
           (Printf.sprintf "Paw.Csrf.make: ~secret must be at least 16 bytes (got %d) — use a long random string"
              (String.length s));
-      fun () -> s
+      fun () -> { Secret.now = s; before = None }
     | None -> Secret.deferred "csrf"
   in
   fun c ->
   require_session c;
-  let secret = key () in
+  let keys = key () in
   (* stash the secret so a downstream form-render can mint a token with just [Csrf.token conn] *)
-  let c = Conn.assign c secret_key secret in
+  let c = Conn.assign c secret_key keys in
   if List.mem (H.string_of_meth (Conn.meth c)) safe then c
   else
     let submitted =
       match Conn.req_header c header with Some v -> Some v | None -> Conn.body_param c field
     in
     match submitted with
-    | Some tok when verify ~secret c tok = Ok -> c
+    | Some tok when verify ~secret:keys.now c tok = Ok || Option.fold keys.before ~none:false ~some:(fun secret -> verify ~secret c tok = Ok) -> c
     | _ -> Conn.text ~status:403 c "CSRF token invalid or missing"

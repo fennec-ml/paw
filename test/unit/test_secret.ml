@@ -1,28 +1,20 @@
 (* Secret. *)
 open Secret
 
-let%test "a set secret is used; a short one is refused" =
-  resolve ~value:(Some "0123456789abcdef") ~dev:false ~mint:(fun () -> assert false) = "0123456789abcdef"
-  && (try ignore (resolve ~value:(Some "short") ~dev:true ~mint:ephemeral); false with Invalid_argument _ -> true)
+let resolve_ = resolve "PAW_SECRET"
+let is_refused_ f = match f () with _ -> false | exception Invalid_argument why -> Hunt_unit.contains why "PAW_SECRET"
 
-let%test "dev without one mints; production without one refuses, naming the variable" =
-  resolve ~value:None ~dev:true ~mint:(fun () -> "minted-secret-xyz") = "minted-secret-xyz"
-  && (try ignore (resolve ~value:None ~dev:false ~mint:ephemeral); false
-      with Invalid_argument m -> Hunt_unit.contains m "PAW_SECRET is required in production")
+let%test "one that is given is used, and a short one is refused" =
+  resolve_ ~value:(Some "0123456789abcdef") ~is_dev:false ~mint:(fun () -> assert false) = "0123456789abcdef"
+  && is_refused_ (fun () -> resolve_ ~value:(Some "short") ~is_dev:true ~mint:Token.fresh)
 
-let%test "derived keys are per purpose, stable, and never the base" =
-  let s = derive "session" and c = derive "csrf" in
-  s <> c && s = derive "session" && s <> base () && String.length s = 32
+let%test "without one development makes one up, and production does not begin" =
+  resolve_ ~value:None ~is_dev:true ~mint:(fun () -> "minted") = "minted" && is_refused_ (fun () -> resolve_ ~value:None ~is_dev:false ~mint:Token.fresh)
 
-(* module-load time is before the test runner declares dev — a production context with no secret,
-   where [derive] raises. Building must not; first use (or the server's [check]) must. *)
-let%test "a deferred key resolves on first use — building one, at module load, never does" =
-  let calls = ref 0 in
-  let no_secret _ = incr calls; invalid_arg "PAW_SECRET is required in production" in
-  let k = deferred_with ~derive:no_secret "deferred-test" in
-  let built_quietly = !calls = 0 in
-  let check_raises = (try check (); false with Invalid_argument _ -> true) in
-  (* drop the throwing cell so later [check]s (the server's) see only real keys *)
-  Atomic.set deferred_cells (List.filter (fun g -> g != k) (Atomic.get deferred_cells));
-  let real = deferred "deferred-real" in
-  built_quietly && check_raises && real () = derive "deferred-real" && real () == real ()
+let%test "each purpose has a key of its own, which stays the same and is not the secret" =
+  let sessions = derive "session" in
+  sessions <> derive "csrf" && sessions = derive "session" && sessions <> base () && String.length sessions = 32
+
+let%test "a key is not asked for before it is needed, or the server begins" =
+  let keys = deferred "a test" in
+  List.memq keys (Atomic.get wanted) && (keys ()).now = derive "a test" && keys () == keys ()

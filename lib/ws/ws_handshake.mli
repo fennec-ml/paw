@@ -17,9 +17,6 @@ type agreed = {
 
 (** What was agreed on, or another answer for who has come here with something else: 426 says that this is for websockets, or which
     version of them, and 403 that it is not for that page.
-    @param origins {!Host_pattern}s of those whose pages may come. Without it those of [host], which is that of the request.
+    @param origins the hosts of those whose pages may come. Without it those of [host], which is that of the request.
     @param protocols those that the app speaks, the best first *)
-val answer : ?origins:string list -> ?protocols:string list -> host:string -> Http.request -> (agreed, Http.response) result
-
-(** Raises [Invalid_argument] for what is no {!Host_pattern}. *)
-val check_origin : string -> unit
+val answer : ?origins:Host_pattern.t list -> ?protocols:string list -> host:string -> Http.request -> (agreed, Http.response) result

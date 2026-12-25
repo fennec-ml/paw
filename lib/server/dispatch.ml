@@ -65,12 +65,21 @@ let policy t (req : Http.request) =
 
 let refuse t (req : Http.request) status why = refused t (Conn.make req) req status why
 
-(* a hook that raises does not take the answer with it *)
-let hooked conn resp = try Conn.apply_before_send conn resp with (Eio.Cancel.Cancelled _ as e) -> raise e | _ -> resp
-
-let finished t conn resp = Responder.finalize ~now:(Eio.Time.now t.clock) ~req:(Conn.req conn) (hooked conn resp)
-
 let answered conn = match Conn.resp conn with Some resp -> resp | None -> Http.text ~status:404 "Not Found"
+
+(* When what a paw does last fails, such as keeping the session, the answer would claim something that is not so. The failure is the
+   answer then. The other hooks may still say something of that, unless one of them fails again. *)
+let hooked t conn resp =
+  match Conn.apply_before_send conn resp with
+  | resp -> Ok resp
+  | exception exn -> (
+    let backtrace = Printexc.get_raw_backtrace () in
+    Eio.Fiber.check ();
+    let req = Conn.req conn in
+    let resp = answered (failed t conn req (Access.failure exn backtrace) (Handler_exception (exn, req))) in
+    Error (match Conn.apply_before_send conn resp with resp -> resp | exception (Eio.Cancel.Cancelled _ as e) -> raise e | exception _ -> resp))
+
+let finished t conn resp = Responder.finalize ~now:(Eio.Time.now t.clock) ~req:(Conn.req conn) resp
 
 let tell t ?sink event =
   let quietly f = try f event with (Eio.Cancel.Cancelled _ as e) -> raise e | _ -> () in

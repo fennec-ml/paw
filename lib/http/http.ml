@@ -79,6 +79,8 @@ let utf_8 = Paw_path.utf_8
 let percent_encode = Paw_path.encode
 
 (* parse "a=1&b=two+words" into percent-decoded pairs *)
+let encode_query pairs = String.concat "&" (List.map (fun (name, value) -> percent_encode name ^ "=" ^ percent_encode value) pairs)
+
 let parse_query (q : string) : (string * string) list =
   if q = "" then []
   else

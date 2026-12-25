@@ -2,7 +2,8 @@
 
     {[
       let conn = Dispatch.conn t req in
-      let resp = Dispatch.finished t conn (Dispatch.answered conn) in
+      let (Ok resp | Error resp) = Dispatch.hooked t conn (Dispatch.answered conn) in
+      let resp = Dispatch.finished t conn resp in
       send resp;
       Dispatch.log t conn ~status:resp.status ~bytes:(String.length resp.body)
     ]} *)
@@ -43,10 +44,11 @@ val refuse : t -> Http.request -> int -> string -> Conn.t
 (** What the handler has answered, if that is in memory. *)
 val answered : Conn.t -> Http.response
 
-(** With what the paws have left to do before it is sent. *)
-val hooked : Conn.t -> Http.response -> Http.response
+(** With what the paws have left to do before it is sent. If that fails, such as keeping the session, the answer is that failure
+    ([Error]), and what was to be sent is not. *)
+val hooked : t -> Conn.t -> Http.response -> (Http.response, Http.response) result
 
-(** The same, and as {!Responder.finalize} leaves it. *)
+(** As {!Responder.finalize} leaves it. *)
 val finished : t -> Conn.t -> Http.response -> Http.response
 
 (** Tells the access log what was sent. Without anybody who listens it costs nothing. *)

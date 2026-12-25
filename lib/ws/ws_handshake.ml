@@ -19,26 +19,12 @@ let compression offers =
 
 let is_key key = String.length key = 24 && match Base64.decode key with Ok key -> String.length key = 16 | Error _ -> false
 
-(* ---- whose pages may open it ---- *)
-
-let pattern origin = match Host_pattern.of_string origin with Ok pattern -> pattern | Error why -> invalid_arg ("Websocket: " ^ why)
-let check_origin origin = ignore (pattern origin)
-
-(* "https://app.example.com:8443". A page without a place of its own has "null" *)
-let host_of_origin origin =
-  let rec scheme i = if i + 3 > String.length origin then None else if String.sub origin i 3 = "://" then Some (i + 3) else scheme (i + 1) in
-  Option.map (fun from -> Host_pattern.normalize (String.sub origin from (String.length origin - from))) (scheme 0)
-
 (* What is no browser says no origin, and has nobody's cookies but its own. The port does not matter: cookies know none, either. *)
-let may_come ~host ~origins (req : Http.request) =
-  match Headers.get req.headers "origin" with
-  | None -> true
-  | Some origin -> (
-    let its_host = host_of_origin origin in
-    match origins with
-    | None -> its_host = Some host
-    | Some origins ->
-      List.exists (fun origin -> match pattern origin with Any -> true | pattern -> Option.fold its_host ~none:false ~some:(fun host -> Host_pattern.matches pattern ~host)) origins)
+let may_come ~host ~origins req =
+  match (Origin.of_request req, origins) with
+  | None, _ -> true
+  | Some origin, None -> Origin.host origin = Some host
+  | Some origin, Some origins -> Origin.is_among origins origin
 
 let agree protocols (req : Http.request) =
   let offered = List.concat_map (fun line -> List.map String.trim (String.split_on_char ',' line)) (Headers.get_all req.headers "sec-websocket-protocol") in
@@ -54,8 +40,8 @@ let answer ?origins ?(protocols = []) ~host (req : Http.request) =
   else if Headers.get req.headers "sec-websocket-version" <> Some "13" then refuse 426 "This is no version 13 of websockets" ~headers:[ ("sec-websocket-version", "13") ]
   else if not (may_come ~host ~origins req) then
     refuse 403
-      (Printf.sprintf "This websocket is not for pages of %s, only for those of %s" (Option.value (Headers.get req.headers "origin") ~default:"")
-         (String.concat ", " (Option.value origins ~default:[ host ])))
+      (Printf.sprintf "This websocket is not for pages of %s, only for those of %s" (Option.value (Origin.of_request req) ~default:"")
+         (match origins with Some origins -> String.concat ", " (List.map Host_pattern.to_string origins) | None -> host))
   else
     match Headers.get_all req.headers "sec-websocket-key" with
     | [ key ] when is_key key ->

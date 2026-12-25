@@ -172,6 +172,28 @@ let count what text =
   let rec from i found = if i + n > String.length text then found else if String.sub text i n = what then from (i + n) (found + 1) else from (i + 1) found in
   from 0 0
 
+let%test_unit "what a paw could not do at the end is the answer, whatever was to be sent" =
+  Eio_main.run @@ fun env ->
+  let ep =
+    Endpoint.make ~name:"t" ~hosts:[ "*" ] ()
+    |> Endpoint.use (fun c -> Conn.before_send c (fun resp -> if resp.status = 500 then { resp with headers = ("x-own", "1") :: resp.headers } else resp))
+    |> Endpoint.use (fun c -> Conn.before_send c (fun resp -> if resp.status = 500 then resp else failwith "the sessions are away"))
+    |> Endpoint.get "/page" (fun c -> Conn.text c "signed in")
+    |> Endpoint.get "/rows" (fun c -> Conn.send_chunked c (fun emit -> emit "signed in"))
+    |> Endpoint.get "/ws" (fun c -> Conn.upgrade c ignore)
+  in
+  let fails what request =
+    match exchange_ ~env ~ep request with
+    | answer, [ (a : Access.t) ] ->
+      Hunt_unit.check what (String.starts_with ~prefix:"HTTP/1.1 500" answer && not (Support.contains answer "signed in"));
+      Hunt_unit.check (what ^ ": the other paws") (Support.contains answer "x-own: 1");
+      Hunt_unit.check (what ^ ": the log") (a.status = 500 && Support.contains (Option.value a.error ~default:"") "the sessions are away")
+    | _ -> Hunt_unit.check what false
+  in
+  fails "a page" (asks "GET /page");
+  fails "a stream" (asks "GET /rows");
+  fails "a websocket" (asks "GET /ws" ~headers:"Connection: Upgrade, close\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n")
+
 let%test_unit "a route says how large its body may be, and whether it is read as it comes" =
   Eio_main.run @@ fun env ->
   let length c = Conn.text c (string_of_int (String.length (Body.to_string (Conn.body c)))) in

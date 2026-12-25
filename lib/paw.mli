@@ -386,6 +386,12 @@ module Session = Session
     derived from it — the default secret of {!Session} and {!Csrf}. *)
 module Secret = Secret
 
+(** What is random, signed or sealed, for links in mails, API keys, and comparing secrets. *)
+module Token = Token
+
+(** Nobody else's page changes anything here with a visitor's cookies: [Paw.Same_origin.make ()], and no tokens in forms. *)
+module Same_origin = Same_origin
+
 (** Protect every POST against CSRF: [Paw.Csrf.make ()] refuses an unsafe request without the
     session's signed, BREACH-masked token. *)
 module Csrf = Csrf
