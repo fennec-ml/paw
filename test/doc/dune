@@ -12,6 +12,8 @@
 
 (rule
  (deps
+  ../../README.md
+  (glob_files ../../doc/*.mld)
   (glob_files_rec ../../lib/*.mli))
  (action
   (with-stdout-to

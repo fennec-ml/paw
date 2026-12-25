@@ -26,11 +26,6 @@ let%test "any matches anything"       = matches Any ~host:"whatever.com"
 let%test "any matches empty host"     = matches Any ~host:""
 let%test "exact rejects empty host"   = not (matches (Result.get_ok (of_string "acme.com")) ~host:"")
 
-let%test "exact > suffix"             = specificity (Result.get_ok (of_string "acme.com")) > specificity (Result.get_ok (of_string "*.acme.com"))
-let%test "longer suffix > shorter"    = specificity (Result.get_ok (of_string "*.api.acme.com")) > specificity (Result.get_ok (of_string "*.acme.com"))
-let%test "suffix > any"               = specificity (Result.get_ok (of_string "*.acme.com")) > specificity (Result.get_ok (of_string "*"))
-let%test "exact > any"                = specificity (Result.get_ok (of_string "acme.com")) > specificity (Result.get_ok (of_string "*"))
-
 (* normalization is a fixpoint: re-normalizing a host never changes it (and never raises on
    arbitrary input — host headers are attacker-controlled). *)
 let%prop "normalize is idempotent" = fun (h : string) -> normalize (normalize h) = normalize h

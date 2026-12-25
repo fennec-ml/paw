@@ -1,6 +1,6 @@
-(* See paw_pattern.mli. *)
+(* A path with holes. *)
 
-type step = Name of string (* as a plain path has it *) | One of string | Rest of string
+type step = Name of string | One of string | Rest of string
 type t = step list
 
 (* Whether a name is a hole is seen in the pattern as it was written: %3A is a colon that only stands there. *)
@@ -14,6 +14,8 @@ let of_string pattern =
     | name :: after -> List.map (fun name -> Name name) (Paw_path.split (Paw_path.plain name)) @ steps after
   in
   steps (Paw_path.split pattern)
+
+let steps pattern = pattern
 
 let path pattern =
   let names = List.filter_map (function Name name -> Some name | One _ | Rest _ -> None) pattern in

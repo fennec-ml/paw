@@ -18,13 +18,18 @@ val of_string : string -> t
 (** The one path that it stands for, plain, if it has no hole. *)
 val path : t -> string option
 
+(** One name in it after the other: said, as a plain path has it, or a hole for one or for all that follow. *)
+type step = Name of string | One of string | Rest of string
+
+val steps : t -> step list
+
 (** What stands in the holes, by their names and as it is meant, if the pattern takes a path; the path is given as the names
     of a plain one ({!Paw_path.split}). In a rest a slash that belongs to a name stays [%2F], and only that: so each slash in
     it parts two names, and nobody gets below a guarded path by escaping the slash after it. *)
 val read : t -> string list -> (string * string) list option
 
 (** The plain path with these in its holes, each written as a name, and of a rest each part between two slashes.
-    @raise Invalid_argument for a hole without a value *)
+    Raises [Invalid_argument] for a hole without a value. *)
 val fill : t -> (string * string) list -> string
 
 (** A plain path that this pattern takes, with each slash in its rest as one between two names, also an escaped one: a link

@@ -1,50 +1,31 @@
-(** Server-side TLS termination — load a certificate + key into a config that {!Server.run} (and
-    {!Paw.serve}) can terminate HTTPS with, in-process (no reverse proxy). The TLS RNG is installed
-    on first use.
+(** Certificates that you have, for [~tls] of {!Paw.serve}.
 
-    A BYO certificate is loaded once into a {!t} the server terminates HTTPS with:
-    {[
-      let tls = Tls_termination.of_files ~cert:"fullchain.pem" ~key:"privkey.pem"
-    ]}
-    For SNI across several tenants, build one config from many chains:
-    {[
-      let tls = Tls_termination.server_of_chains [ Tls_termination.chain_of_pem ~cert ~key ]
-    ]} *)
+    {[ let () = Paw.serve ~tls:(Tls_termination.of_files ~cert:"fullchain.pem" ~key:"privkey.pem") [ web ] ]}
 
-(** A loaded server TLS configuration (a {!Tls.Config.server}). *)
+    All of these raise [Failure], with a sentence, for what is no certificate or does not fit its key. *)
+
 type t = Tls.Config.server
 
-(** A certificate chain + its private key — the unit mirage-tls selects among by SNI. *)
-type chain = X509.Certificate.t list * X509.Private_key.t
-
-(** [chain_of_pem ~cert ~key] decodes a PEM chain + key into a {!chain} (for a multi-cert server). *)
-val chain_of_pem : cert:string -> key:string -> chain
-
-(** [server_of_chains chains] presents one chain, or SNI-selects among many (the first is the
-    fallback for a client sending no / an unmatched SNI). *)
-val server_of_chains : chain list -> t
-
-(** [of_files ~cert ~key] loads a PEM certificate chain and private key from the given file paths. A key on a curve, such as
-    [openssl ecparam -name prime256v1 -genkey] makes, costs the server much less for each new connection than one of RSA, and every
-    client of today knows it.
-    @raise Failure on a malformed certificate, key, or configuration. *)
+(** From two files in PEM. A key on a curve, such as [openssl ecparam -name prime256v1 -genkey] makes, costs the server much less for each new
+    connection than one of RSA, and every client of today knows it. *)
 val of_files : cert:string -> key:string -> t
 
-(** [of_pem ~cert ~key] is {!of_files} from in-memory PEM strings. *)
+(** From the texts themselves. *)
 val of_pem : cert:string -> key:string -> t
 
-(** [of_file_pairs [(cert, key); …]] loads several PEM cert+key file pairs into one SNI-selecting
-    config — per-domain BYO certificates in a single {!Server.run} [~tls]. mirage-tls
-    picks the cert by the SNI host against each cert's SANs (the first pair is the fallback for an
-    unknown SNI).
-    @raise Failure on a malformed certificate, key, or configuration. *)
+(** Several, each a certificate and its key. A visitor gets the one for the name that is asked for, or the first one. *)
 val of_file_pairs : (string * string) list -> t
 
-(** [self_signed ?hosts ()] builds a throwaway in-memory self-signed certificate covering [hosts]
-    (default [["localhost"]]) — for OPT-IN local HTTPS in DEVELOPMENT only. {!Paw.serve} uses it
-    automatically when [PAW_DEV_TLS] is set in a dev run with no [~tls]/[~acme], so a developer can
-    exercise the HTTPS path (Secure cookies, HSTS, redirects, SNI) on [https://localhost] with zero
-    cert wrangling. It chains to no trusted CA, so browsers warn — expected, and never used in
-    production.
-    @raise Failure if certificate generation fails. *)
+(** One that nobody trusts, for this process alone: what [PAW_DEV_TLS] uses to try out in development what only happens with HTTPS.
+    @param hosts [["localhost"]] without it *)
 val self_signed : ?hosts:string list -> unit -> t
+
+(** {1 Step by step} *)
+
+(** A certificate with those that vouch for it, and its key. *)
+type chain = X509.Certificate.t list * X509.Private_key.t
+
+val chain_of_pem : cert:string -> key:string -> chain
+
+(** {!of_file_pairs} for chains that are there already. *)
+val server_of_chains : chain list -> t

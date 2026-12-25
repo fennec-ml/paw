@@ -1,33 +1,22 @@
-(** A Host-header pattern, parsed into a total 3-way shape so matching never re-parses and
-    overlapping patterns order deterministically. See [host_pattern.ml].
+(** Which hosts something is for: ["example.com"] alone, ["*.example.com"] for all below it, but not itself, or ["*"] for all.
 
-    Parse once, then match or classify:
     {[
-      match Host_pattern.of_string "*.acme.com" with
-      | Ok (Host_pattern.Suffix _ as p) -> Host_pattern.matches p ~host:"api.acme.com" (* true *)
-      | Ok _ -> true
-      | Error msg -> failwith msg
+      let ours = Result.get_ok (Host_pattern.of_string "*.example.com")
+      let () = assert (Host_pattern.matches ours ~host:"api.example.com:8080" && not (Host_pattern.matches ours ~host:"example.com"))
     ]} *)
 
-(** A parsed host pattern: an exact hostname, a wildcard suffix, or the catch-all. *)
 type t =
-  | Exact of string  (** a full normalized host, e.g. ["acme.com"] *)
-  | Suffix of string  (** the dot-prefixed tail of ["*.x"], e.g. [".acme.com"]; matches >=1 leading label *)
-  | Any  (** ["*"] — matches every host (at most one per router) *)
+  | Exact of string  (** as {!normalize} writes it *)
+  | Suffix of string  (** [".example.com"] for ["*.example.com"] *)
+  | Any
 
-(** Normalize a request Host: lowercased, with any [":port"] suffix and a trailing ["."] removed. *)
-val normalize : string -> string
-
-(** Parse + classify a pattern. [Error msg] (human-readable) on empty, whitespace, or an illegal
-    ['*'] (anything other than ["*"] alone or a single leading ["*."]). *)
+(** An [Error] is a sentence that says what is wrong. *)
 val of_string : string -> (t, string) result
 
-(** Render a pattern back to its source form (["*.acme.com"], ["*"], …). *)
 val to_string : t -> string
 
-(** Does [host] match this pattern? [host] is normalized internally. Total. *)
+(** The host may have a port, large letters, and a dot at its end. *)
 val matches : t -> host:string -> bool
 
-(** Specificity rank — higher is more specific: any [Exact] > a longer [Suffix] > a shorter
-    [Suffix] > [Any]. Lets a router resolve overlapping patterns by precision. *)
-val specificity : t -> int
+(** A host as it is compared: in small letters, without its port, and without a dot at its end. *)
+val normalize : string -> string

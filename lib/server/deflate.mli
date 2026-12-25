@@ -14,7 +14,7 @@ val compress : ?first:bool -> string -> string
 val once : string -> string
 
 (** Back again. Raises [Failure] for what is no such message.
-    @param at_most raises {!Flate.Too_large} for more than that *)
+    @param at_most raises [Flate.Too_large] for more than that *)
 val decompress : ?at_most:int -> string -> string
 
 (**/**)

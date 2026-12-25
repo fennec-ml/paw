@@ -126,6 +126,7 @@ module Session = Session
 module Secret = Secret
 module Token = Token
 module Same_origin = Same_origin
+module Origin = Origin
 module Csrf = Csrf
 module Cors = Cors
 module Security_headers = Security_headers

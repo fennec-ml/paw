@@ -114,6 +114,9 @@ let () =
   bench "route dispatch (1 route)" ~iters:1_000_000 (fun () -> keep (Paw.run_conn h1 req_root));
   bench "route dispatch (10 routes, hit last)" ~iters:1_000_000 (fun () -> keep (Paw.run_conn h10 req_last10));
   bench "route dispatch (50 routes, hit last)" ~iters:500_000 (fun () -> keep (Paw.run_conn h50 req_last50));
+  let holes = Paw.Endpoint.handler (List.fold_left (fun app i -> Paw.get (Printf.sprintf "/kind%d/:id/part/:part" i) (Paw.text "ok") app) (Paw.endpoint ()) (List.init 300 Fun.id)) in
+  let req_holes = H.make_request ~meth:H.GET ~path:"/kind299/5/part/7" () in
+  bench "route dispatch (300 routes with parameters, hit last)" ~iters:500_000 (fun () -> keep (Paw.run_conn holes req_holes));
 
   section "response finalization (ETag/compress/Date/Content-Length)";
   bench "finalize: 200B text" ~iters:500_000 (fun () -> keep (Paw.Parts.Responder.finalize ~now:1_700_000_000.0 ~req:req_get resp_small));

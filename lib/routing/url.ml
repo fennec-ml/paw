@@ -1,30 +1,23 @@
-(* The app's absolute URLs per endpoint — see url.mli for the resolution order. One immutable table,
-   swapped in once at boot; every lookup is an Atomic read plus an assoc over a handful of names. *)
+(* Whole addresses of the app's own pages. *)
 
 let table : (string * string) list Atomic.t = Atomic.make []
-
 let register bases = Atomic.set table bases
 
-let trim_slash s =
-  let n = String.length s in
-  if n > 0 && s.[n - 1] = '/' then String.sub s 0 (n - 1) else s
+let without_slash s = if String.ends_with ~suffix:"/" s then String.sub s 0 (String.length s - 1) else s
 
-let env name = match Setting.get name with Some v when String.trim v <> "" -> Some (trim_slash (String.trim v)) | _ -> None
-
-let env_name endpoint =
-  "URL_" ^ String.map (function '-' -> '_' | c -> Char.uppercase_ascii c) endpoint
-
+(* what the operator says comes before what the server knows of itself *)
 let base ?endpoint () =
-  let bases = Atomic.get table in
-  let primary = match bases with (n, _) :: _ -> Some n | [] -> None in
-  let name = match endpoint with Some n -> Some n | None -> primary in
-  let ( |? ) a f = match a with Some _ -> a | None -> f () in
-  (match name with Some n -> env (env_name n) | None -> None)
-  |? (fun () -> if name = primary || name = None then env "URL" else None)
-  |? (fun () -> Option.bind name (fun n -> Option.map trim_slash (List.assoc_opt n bases)))
-  |? (fun () -> env "URL")
-  |> Option.value ~default:"http://localhost"
+  let known = Atomic.get table in
+  let first = Option.map fst (List.nth_opt known 0) in
+  let name = if endpoint = None then first else endpoint in
+  let said variable = Option.map without_slash (Option.bind (Setting.get variable) (fun url -> match String.trim url with "" -> None | url -> Some url)) in
+  let own_variable name = "URL_" ^ String.map (function '-' -> '_' | letter -> Char.uppercase_ascii letter) name in
+  let sources =
+    [ (fun () -> Option.bind name (fun name -> said (own_variable name)));
+      (fun () -> if name = first then said "URL" else None);
+      (fun () -> Option.map without_slash (Option.bind name (fun name -> List.assoc_opt name known)));
+      (fun () -> said "URL") ]
+  in
+  Option.value (List.find_map (fun source -> source ()) sources) ~default:"http://localhost"
 
-let absolute ?endpoint path =
-  let path = if path = "" || path.[0] = '/' then path else "/" ^ path in
-  base ?endpoint () ^ Paw_path.address path
+let absolute ?endpoint path = base ?endpoint () ^ Paw_path.address (if String.starts_with ~prefix:"/" path then path else "/" ^ path)

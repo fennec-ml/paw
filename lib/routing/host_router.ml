@@ -1,87 +1,62 @@
-(* See host_router.mli. The validated, sorted host->endpoint table. The ONLY way to obtain one is
-   [build], which enforces every routing invariant once — names non-empty/clean/unique, every
-   pattern parses, AT MOST ONE catch-all, no two endpoints claiming the same pattern — and sorts the
-   specific patterns most-specific-first. So the server holds a table whose illegal states are
-   unrepresentable, and [route] is a total walk: most-specific match, else the single default, else
-   None (an unknown host with no "*" → the caller 404s, never a misroute to the wrong tenant).
+(* Which endpoints a host is for. A pattern is looked up as it is, so how many there are makes no difference: "admin.example.com" under that
+   name, and "*.example.com" under ".example.com". *)
 
-   [build] reports ALL errors at once so the developer fixes everything in one pass — not a
-   fix-run-fix-run cycle. *)
-
-module P = Host_pattern
-
-type 'ep entry = { name : string; patterns : P.t list; ep : 'ep }
+type 'ep entry = { name : string; patterns : Host_pattern.t list; ep : 'ep }
 
 type 'ep t = {
-  trie : 'ep Host_trie.t; (* O(1) exact / O(depth) suffix matching — replaces the linear scan *)
-  default : 'ep list; (* the "*" catch-all owners' payloads, in declaration order (tried last) *)
-  entries : 'ep entry list; (* as DECLARED (declaration order) — for dev port allocation + banner *)
-  has_specific : bool; (* any non-catch-all pattern? if not, [route_all] skips the Host parse entirely *)
+  entries : 'ep entry list;
+  by_name : (string, 'ep list) Hashtbl.t;  (* in the order of declaration *)
+  for_all : 'ep list;
 }
 
-type error =
-  | Bad_name of string
-  | Duplicate_name of string
-  | No_patterns of string
-  | Bad_pattern of string * string
+type error = Bad_name of string | Duplicate_name of string | No_patterns of string | Bad_pattern of string * string
 
-let name_ok n = n <> "" && not (String.exists (fun c -> c = ' ' || c = '=' || c = '\t' || c = '\n') n)
-
-let parse_entry (name, raws, ep) =
-  let errs = ref [] in
-  if not (name_ok name) then errs := Bad_name name :: !errs;
-  if raws = [] then errs := No_patterns name :: !errs;
-  let patterns =
-    List.filter_map
-      (fun r -> match P.of_string r with Ok p -> Some p | Error msg -> errs := Bad_pattern (name, msg) :: !errs; None)
-      raws
-  in
-  match !errs with [] -> Ok { name; patterns; ep } | es -> Error es
-
-(* Overlap is first-class: several endpoints may share a pattern, even "*". They are tried most specific first, and in the order of
-   declaration among equals. *)
 let of_entries entries =
-  let patterns = List.concat_map (fun e -> List.filter_map (fun p -> if p = P.Any then None else Some (p, e.ep)) e.patterns) entries in
-  { trie = Host_trie.build patterns; default = List.filter_map (fun e -> if List.mem P.Any e.patterns then Some e.ep else None) entries; entries;
-    has_specific = patterns <> [] }
-
-let map f t = of_entries (List.map (fun e -> { e with ep = f e.ep }) t.entries)
-
-let build (inputs : (string * string list * 'ep) list) : ('ep t, error list) result =
-  let errs = ref [] in
-  let entries =
-    List.filter_map
-      (fun x -> match parse_entry x with Ok e -> Some e | Error es -> errs := es @ !errs; None)
-      inputs
+  let by_name = Hashtbl.create 16 and for_all = ref [] in
+  let add ep = function
+    | Host_pattern.Any -> for_all := ep :: !for_all
+    | Exact name | Suffix name -> Hashtbl.replace by_name name (Option.value (Hashtbl.find_opt by_name name) ~default:[] @ [ ep ])
   in
-  (* duplicate names *)
-  let seen_names = Hashtbl.create 8 in
-  List.iter
-    (fun e ->
-      if Hashtbl.mem seen_names e.name then errs := Duplicate_name e.name :: !errs
-      else Hashtbl.replace seen_names e.name ())
-    entries;
-  match List.rev !errs with
-  | _ :: _ as all_errs -> Error all_errs
-  | [] -> Ok (of_entries entries)
+  List.iter (fun entry -> List.iter (add entry.ep) entry.patterns) entries;
+  { entries; by_name; for_all = List.rev !for_all }
 
-(* Every endpoint that answers [host], most-specific-first, with the catch-all(s) appended last —
-   the exact order the server tries them: it runs each on a fresh conn and the first to ANSWER
-   wins; a declining endpoint (no route matched) falls through to the next, having left no trace. *)
-let route_all (t : 'ep t) ~(host : string) : 'ep list =
-  (* no specific patterns ⇒ every host resolves to the catch-all owners; skip parsing the Host header *)
-  if t.has_specific then Host_trie.lookup_all t.trie ~host @ t.default else t.default
+let map f t = of_entries (List.map (fun entry -> { entry with ep = f entry.ep }) t.entries)
+let entries t = t.entries
 
-(* The single most-specific endpoint — the head of {!route_all}. *)
-let route (t : 'ep t) ~(host : string) : 'ep option =
-  match route_all t ~host with x :: _ -> Some x | [] -> None
+let build inputs =
+  let parse (name, patterns, ep) =
+    let is_name = name <> "" && not (String.exists (function ' ' | '=' | '\t' | '\n' -> true | _ -> false) name) in
+    let patterns, wrong = List.partition_map (fun text -> match Host_pattern.of_string text with Ok it -> Either.Left it | Error why -> Right (Bad_pattern (name, why))) patterns in
+    ({ name; patterns; ep }, (if is_name then [] else [ Bad_name name ]) @ (if patterns = [] && wrong = [] then [ No_patterns name ] else []) @ wrong)
+  in
+  let entries, wrong = List.split (List.map parse inputs) in
+  let names = List.map (fun entry -> entry.name) entries in
+  let twice = List.filter (fun name -> List.length (List.filter (String.equal name) names) > 1) (List.sort_uniq compare names) in
+  match List.concat wrong @ List.map (fun name -> Duplicate_name name) twice with [] -> Ok (of_entries entries) | several -> Error several
 
-let entries (t : 'ep t) = t.entries
+(* the longest one first: for "a.b.c" those of "a.b.c" itself, of ".b.c", and of ".c" *)
+let route_all t ~host =
+  if Hashtbl.length t.by_name = 0 then t.for_all
+  else begin
+    let host = Host_pattern.normalize host in
+    let rec below from =
+      match String.index_from_opt host from '.' with
+      | None -> t.for_all
+      | Some at -> (
+        let shorter = below (at + 1) in
+        match Hashtbl.find_opt t.by_name (String.sub host at (String.length host - at)) with Some found -> found @ shorter | None -> shorter)
+    in
+    (* a name has to stand before the dot *)
+    let suffixes = if String.length host > 1 then below 1 else t.for_all in
+    match Hashtbl.find_opt t.by_name host with Some found when host <> "" && host.[0] <> '.' -> found @ suffixes | _ -> suffixes
+  end
+
+let route t ~host = match route_all t ~host with first :: _ -> Some first | [] -> None
 
 let describe_error = function
-  | Bad_name n -> Printf.sprintf "endpoint name %S is empty or contains whitespace/'='" n
-  | Duplicate_name n -> Printf.sprintf "two endpoints share the name %S" n
-  | No_patterns n -> Printf.sprintf "endpoint %S declares no host patterns" n
-  | Bad_pattern (n, msg) -> Printf.sprintf "endpoint %S: %s" n msg
+  | Bad_name name -> Printf.sprintf "endpoint name %S is empty or contains whitespace/'='" name
+  | Duplicate_name name -> Printf.sprintf "two endpoints share the name %S" name
+  | No_patterns name -> Printf.sprintf "endpoint %S declares no host patterns" name
+  | Bad_pattern (name, why) -> Printf.sprintf "endpoint %S: %s" name why
 
-let describe_errors errs = String.concat "\n" (List.map describe_error errs)
+let describe_errors several = String.concat "\n" (List.map describe_error several)

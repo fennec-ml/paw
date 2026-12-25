@@ -1,29 +1,26 @@
-(** The sitemap a search engine reads — [/sitemap.xml] in the sitemaps.org protocol, so a site's real
-    pages (every live job, every article) are found without being crawled link by link. An app lists its
-    pages as [(path, last modified)]; the URLs come out absolute ({!Url.absolute}: the dev port under
-    development, the public host in production), escaped, and capped at the protocol's 50 000.
+(** [/sitemap.xml], from which a search engine learns of all pages ({{:https://www.sitemaps.org/protocol.html} sitemaps.org}).
 
     {[
       let pages () = Sitemap.page "/" :: List.map (fun id -> Sitemap.page ~changefreq:"daily" ("/jobs/" ^ string_of_int id)) ids
       let app = Paw.endpoint () |> Paw.get "/sitemap.xml" (Sitemap.serve pages)
     ]}
 
-    Point robots.txt at it: [Sitemap: https://example.com/sitemap.xml]. *)
+    [robots.txt] says where it is: [Sitemap: https://example.com/sitemap.xml]. *)
 
-(** One page: its path (or an absolute URL), when it last changed (Unix seconds), and optional hints. *)
 type entry = { loc : string; modified : float option; changefreq : string option; priority : float option }
 
-(** [page ?modified ?changefreq ?priority path] — an entry. [changefreq] is one of the protocol's
-    words (["daily"], ["weekly"], …); [priority] is clamped into 0.0–1.0. *)
+(** A page, by its path or a whole address.
+    @param modified when it was changed, in seconds since 1970
+    @param changefreq ["hourly"], ["daily"], ["weekly"] and so on
+    @param priority from 0 to 1, among the pages of this site *)
 val page : ?modified:float -> ?changefreq:string -> ?priority:float -> string -> entry
 
-(** The protocol's limit of URLs per sitemap; entries past it are dropped. *)
-val max_urls : int
+(** Asks for the pages each time.
+    @param endpoint whose address stands before a path, as in {!Url.absolute} *)
+val serve : ?endpoint:string -> (unit -> entry list) -> Conn.t -> Conn.t
 
-(** [render ?endpoint entries] — the [urlset] document. A path is made absolute under [endpoint]'s base
-    (default: the primary endpoint); an entry already absolute ([http://…]/[https://…]) is kept. *)
+(** The document alone. *)
 val render : ?endpoint:string -> entry list -> string
 
-(** [serve ?endpoint entries] — a handler answering the document as [application/xml], computed per
-    request (the list is live: a job that went live a second ago is in it). *)
-val serve : ?endpoint:string -> (unit -> entry list) -> Conn.t -> Conn.t
+(** So many pages fit into one, 50,000. All others are left out. *)
+val max_urls : int

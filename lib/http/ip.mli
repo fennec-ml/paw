@@ -10,7 +10,7 @@ type range
 
 (** ["203.0.113.7"] and ["2001:db8::1"] are one address, ["10.0.0.0/8"] and ["2001:db8::/32"] are many. A range has addresses of its
     own family only: all there are is ["0.0.0.0/0"] and ["::/0"].
-    @raise Invalid_argument for anything else, with a sentence that says so *)
+    Raises [Invalid_argument] for anything else, with a sentence that says so *)
 val range : string -> range
 
 (** Whether an address is in one of them, however it is written. What is no address is in none. *)

@@ -1,7 +1,9 @@
 (* Takes the examples out of the documentation, for the compiler to read.
 
    extract.exe PATH …          all of them as one file
-   extract.exe --first PATH    the first one of them alone *)
+   extract.exe --first PATH    the first one of them alone
+
+   What one of them defines is there for the next ones on the same page of doc/ and in the README, as for whoever reads it. *)
 
 let read path = In_channel.with_open_bin path In_channel.input_all
 
@@ -27,9 +29,17 @@ let between opening closing path =
 let of_ocaml path = if Filename.check_suffix path ".md" then between "```ocaml\n" "```" path else between "{[" "]}" path
 
 (* A mistake is told with the place where it is. Nothing of it is run. *)
-let print path (line, example) = Printf.printf "let _ = fun () -> let module _ = struct open Names;;\n# %d %S\n%s\nend in ()\n\n" line path example
+let print path =
+  let is_page = not (Filename.check_suffix path ".mli") in
+  if is_page then print_string "let _ = fun () -> let module _ = struct open Names;;\n";
+  List.iter
+    (fun (line, example) ->
+      if is_page then Printf.printf ";;\n# %d %S\n%s\n" line path example
+      else Printf.printf "let _ = fun () -> let module _ = struct open Names;;\n# %d %S\n%s\nend in ()\n\n" line path example)
+    (of_ocaml path);
+  if is_page then print_string "end in ()\n\n"
 
 let () =
   match List.tl (Array.to_list Sys.argv) with
   | [ "--first"; path ] -> print_string (snd (List.hd (of_ocaml path)))
-  | paths -> List.iter (fun path -> List.iter (print path) (of_ocaml path)) paths
+  | paths -> List.iter print paths

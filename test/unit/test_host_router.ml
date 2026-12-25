@@ -75,3 +75,118 @@ let%test "entries keep decl order" =
 let%test "describe_errors lists all problems" =
   let msg = describe_errors [ Bad_name ""; Bad_pattern ("api", "bad host x.com") ] in
   Hunt_unit.contains msg "empty" && Hunt_unit.contains msg "x.com"
+
+(* the way to a host *)
+
+(* each pattern is an endpoint of its own *)
+let table_ patterns = Result.get_ok (build (List.mapi (fun i (pattern, ep) -> (string_of_int i, [ pattern ], ep)) patterns))
+
+(* exact matching *)
+let%test "exact match" =
+  let t = table_ [ ("acme.com", "acme"); ("admin.acme.com", "admin") ] in
+  route t ~host:"acme.com" = Some "acme"
+let%test "exact match (subdomain)" =
+  let t = table_ [ ("acme.com", "acme"); ("admin.acme.com", "admin") ] in
+  route t ~host:"admin.acme.com" = Some "admin"
+let%test "exact miss" =
+  let t = table_ [ ("acme.com", "acme"); ("admin.acme.com", "admin") ] in
+  route t ~host:"other.com" = None
+let%test "partial match not a hit" =
+  let t = table_ [ ("acme.com", "acme"); ("admin.acme.com", "admin") ] in
+  route t ~host:"x.admin.acme.com" = None
+let%test "case-insensitive" =
+  let t = table_ [ ("acme.com", "acme") ] in
+  route t ~host:"ACME.COM" = Some "acme"
+let%test "host with :port" =
+  let t = table_ [ ("acme.com", "acme") ] in
+  route t ~host:"acme.com:4000" = Some "acme"
+let%test "empty host" =
+  let t = table_ [ ("acme.com", "acme") ] in
+  route t ~host:"" = None
+
+(* wildcard / suffix matching *)
+let%test "wildcard matches subdomain" =
+  let tw = table_ [ ("*.acme.com", "wild") ] in
+  route tw ~host:"api.acme.com" = Some "wild"
+let%test "wildcard matches deep" =
+  let tw = table_ [ ("*.acme.com", "wild") ] in
+  route tw ~host:"a.b.acme.com" = Some "wild"
+let%test "wildcard needs >=1 label" =
+  let tw = table_ [ ("*.acme.com", "wild") ] in
+  route tw ~host:"acme.com" = None
+let%test "wildcard rejects other base" =
+  let tw = table_ [ ("*.acme.com", "wild") ] in
+  route tw ~host:"api.other.com" = None
+
+(* precedence *)
+let%test "exact beats wildcard" =
+  let tp = table_ [ ("admin.acme.com", "exact"); ("*.acme.com", "wild") ] in
+  route tp ~host:"admin.acme.com" = Some "exact"
+let%test "non-exact falls to wildcard" =
+  let tp = table_ [ ("admin.acme.com", "exact"); ("*.acme.com", "wild") ] in
+  route tp ~host:"api.acme.com" = Some "wild"
+let%test "deeper wildcard wins" =
+  let td = table_ [ ("*.acme.com", "shallow"); ("*.api.acme.com", "deep") ] in
+  route td ~host:"x.api.acme.com" = Some "deep"
+let%test "shallower catches its level" =
+  let td = table_ [ ("*.acme.com", "shallow"); ("*.api.acme.com", "deep") ] in
+  route td ~host:"x.acme.com" = Some "shallow"
+let%test "deep base matches shallow" =
+  let td = table_ [ ("*.acme.com", "shallow"); ("*.api.acme.com", "deep") ] in
+  route td ~host:"api.acme.com" = Some "shallow"
+
+(* mixed exact + wildcards *)
+let%test "mixed: root exact" =
+  let tm = table_ [ ("acme.com", "root"); ("admin.acme.com", "admin"); ("*.acme.com", "catch"); ("*.api.acme.com", "api_catch") ] in
+  route tm ~host:"acme.com" = Some "root"
+let%test "mixed: admin exact" =
+  let tm = table_ [ ("acme.com", "root"); ("admin.acme.com", "admin"); ("*.acme.com", "catch"); ("*.api.acme.com", "api_catch") ] in
+  route tm ~host:"admin.acme.com" = Some "admin"
+let%test "mixed: random -> catch" =
+  let tm = table_ [ ("acme.com", "root"); ("admin.acme.com", "admin"); ("*.acme.com", "catch"); ("*.api.acme.com", "api_catch") ] in
+  route tm ~host:"random.acme.com" = Some "catch"
+let%test "mixed: api sub -> api_catch" =
+  let tm = table_ [ ("acme.com", "root"); ("admin.acme.com", "admin"); ("*.acme.com", "catch"); ("*.api.acme.com", "api_catch") ] in
+  route tm ~host:"x.api.acme.com" = Some "api_catch"
+let%test "mixed: api base -> catch" =
+  let tm = table_ [ ("acme.com", "root"); ("admin.acme.com", "admin"); ("*.acme.com", "catch"); ("*.api.acme.com", "api_catch") ] in
+  route tm ~host:"api.acme.com" = Some "catch"
+let%test "mixed: unrelated -> None" =
+  let tm = table_ [ ("acme.com", "root"); ("admin.acme.com", "admin"); ("*.acme.com", "catch"); ("*.api.acme.com", "api_catch") ] in
+  route tm ~host:"example.org" = None
+
+(* edge cases *)
+let%test "empty table -> None" =
+  let te = table_ [] in route te ~host:"anything.com" = None
+let%test "single-label TLD mismatch" =
+  let ts = table_ [ ("a.com", "a") ] in route ts ~host:"b.com" = None
+let%test "trailing dot in host" =
+  let ts = table_ [ ("a.com", "a") ] in route ts ~host:"a.com." = Some "a"
+
+(* route_all — overlap + ordering *)
+let%test "all: two exacts at same host, declaration order" =
+  let t = table_ [ ("app.com", "auth"); ("app.com", "public") ] in
+  route_all t ~host:"app.com" = [ "auth"; "public" ]
+let%test "all: exact before wildcard" =
+  let t = table_ [ ("*.acme.com", "wild"); ("api.acme.com", "exact") ] in
+  route_all t ~host:"api.acme.com" = [ "exact"; "wild" ]
+let%test "all: deeper wildcard before shallower" =
+  let t = table_ [ ("*.acme.com", "shallow"); ("*.api.acme.com", "deep") ] in
+  route_all t ~host:"x.api.acme.com" = [ "deep"; "shallow" ]
+let%test "all: shallow only at its level" =
+  let t = table_ [ ("*.acme.com", "shallow"); ("*.api.acme.com", "deep") ] in
+  route_all t ~host:"x.acme.com" = [ "shallow" ]
+let%test "all: two wildcards at the same node, declaration order" =
+  let t = table_ [ ("*.acme.com", "a"); ("*.acme.com", "b") ] in
+  route_all t ~host:"x.acme.com" = [ "a"; "b" ]
+let%test "all: exact + same-level wildcards, exact first then decl order" =
+  let t = table_ [ ("*.acme.com", "w1"); ("api.acme.com", "e"); ("*.acme.com", "w2") ] in
+  route_all t ~host:"api.acme.com" = [ "e"; "w1"; "w2" ]
+let%test "all: no match is empty" =
+  let t = table_ [ ("acme.com", "a") ] in
+  route_all t ~host:"other.org" = []
+let%test "all: full chain exact→deep→shallow" =
+  let t = table_ [ ("*.acme.com", "shallow"); ("*.api.acme.com", "deep"); ("x.api.acme.com", "exact") ] in
+  route_all t ~host:"x.api.acme.com" = [ "exact"; "deep"; "shallow" ]
+
+let%test "what is no name has none" = let t = table_ [ ("*.a.com", "a"); ("*", "all") ] in List.for_all (fun host -> route_all t ~host = [ "all" ]) [ ""; "."; ".a.com"; "a.com"; "a" ]

@@ -37,7 +37,8 @@ val of_names : string list -> string
 val is_name : string -> bool
 
 (** Escape all of a text but letters without accents, digits, [-], [.], [_] and [~]: a name in a path, or a value in a
-    query. {[ "/tags/" ^ Paw_path.encode "AC/DC" = "/tags/AC%2FDC" ]} *)
+    query.
+    {[ let () = assert ("/tags/" ^ Paw_path.encode "AC/DC" = "/tags/AC%2FDC") ]} *)
 val encode : string -> string
 
 (** A whole address, with those bytes escaped that no address can have, as a browser does before it asks:

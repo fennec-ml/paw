@@ -1,237 +1,134 @@
-(* The connection a request flows through — the single value every paw touches.
-   Inspired by Plug's conn, with two deliberate departures that OCaml lets us make
-   where the BEAM could not:
+(* A request on its way through the paws, and what has become of its answer.
 
-   1. TYPED assigns (see {!Assigns}) — no untyped map, no casts, and no need for
-      Plug's separate [private] store (type identity already isolates keys).
+   It looks like a value that each paw gives on, and is one that they change: a request passes many paws, and none of them has to copy it.
+   That is safe since a request belongs to one fiber. Whoever changes this has to know that somebody with an "earlier" one sees what
+   happens later. *)
 
-   2. MUTABLE-backed, with the SAME [conn -> conn] API. A paw still returns a conn
-      and pipelines still read as a |> chain, but a setter mutates in place and
-      returns the same physical value, so a request flowing through N paws does not
-      allocate N conn records. This is safe by construction under Eio: one conn per
-      request, handled sequentially in its own fiber, never shared across fibers.
-      (Caveat for contributors: because it mutates, a held reference to an "earlier"
-      conn sees later changes. A linear pipeline never does this; the public type is
-      abstract so callers can't depend on the fields.)
+(* what has become of it: as long as it is open, paws are asked *)
+type state = Open | Answered | Halted | Upgraded | Streaming
 
-   Model: building the response (status / headers / cookies) does NOT answer — the
-   pipeline keeps running; only an ANSWERER (a body, redirect, stream, halt, or
-   upgrade) sets the [state] away from [Unset] and short-circuits the rest of the pipe.
-
-   This file mirrors conn.mli's sections: consumption, readers, assigns, builders,
-   answerers. Server-side only — conns never cross to the client. *)
-
-module H = Http
-
-(* The connection's lifecycle. [Unset] = still flowing (the pipeline continues);
-   anything else = answered (downstream paws are skipped). A sum type instead of a
-   handful of booleans makes [answered] one comparison and keeps illegal combinations
-   (a body on an upgrade, say) unrepresentable. *)
-type state =
-  | Unset      (* no response yet — keep running paws *)
-  | Set        (* a response body is set — answered *)
-  | Halted     (* explicitly halted with no response — answered (=> 404 if nothing else) *)
-  | Upgraded   (* a websocket upgrade is pending — answered *)
-  | Streaming  (* a streamed response (file / chunks) is pending — answered *)
-
-(* a response whose body the server streams rather than buffering into [resp_body] *)
-type stream =
-  | File of string * string                          (* path, content-type *)
-  | Chunked of string * ((string -> unit) -> unit)   (* content-type, producer fed an [emit] *)
-
+type stream = File of string * string | Chunked of string * ((string -> unit) -> unit)
 type websocket = { setup : Ws_channel.t -> unit; origins : Origin.rule list option; protocols : string list; max_message : int }
 
 type t = {
-  req : H.request;
-  mutable incoming : Body.source option;                       (* the body, when the route takes it as it comes *)
-  started_at : float;                                    (* request start stamp (epoch s), taken
-                                                            once at [make] — the ONE request timer
-                                                            shared by the logger, metrics, and the
-                                                            response-time header (see {!Access}) *)
-  mutable status : int;                                  (* response status (default 200) *)
-  mutable resp_headers : (string * string) list;         (* accumulated, most-recent first *)
-  mutable resp_body : string;
+  req : Http.request;
+  started_at : float;
+  mutable incoming : Body.source option;  (* when the route takes the body while it comes in *)
+  (* the answer *)
   mutable state : state;
+  mutable status : int;
+  mutable resp_headers : (string * string) list;
+  mutable resp_body : string;
+  mutable stream : stream option;
   mutable upgrade : websocket option;
-  mutable stream : stream option;                         (* a pending streamed response *)
-  mutable before_send : (H.response -> H.response) list;  (* prepended (O(1)); applied FIFO *)
-  mutable before_send_last : (H.response -> H.response) list;  (* the same, after every ordinary hook *)
-  mutable assigns : Assigns.t;
-  (* request views parsed on first read and cached (safe: one fiber per conn) *)
+  mutable before_send : (Http.response -> Http.response) list;  (* the last one first *)
+  mutable before_send_last : (Http.response -> Http.response) list;
+  (* what is read of the request when somebody asks for it *)
   mutable query_params : (string * string) list option;
   mutable cookies : (string * string) list option;
-  mutable body_params : (string * string) list option;   (* form fields *)
-  mutable files : Multipart.part list option; (* multipart uploads *)
-  mutable meth_override : H.meth option;                   (* set by a method-override paw *)
-  mutable ip_override : string option;                     (* real client IP, set by a trusted-proxy paw *)
-  mutable scheme_override : string option;                 (* forwarded scheme, set by a trusted-proxy paw *)
-  mutable path_params : (string * string) list;           (* captured by a :param / *splat route *)
-  mutable route : string;                                 (* as it was declared, "" for none *)
-  mutable guard : (t -> t) option;                         (* who is asked before a route's handler runs,
-                                                              and has not been asked yet: see {!enter} *)
-  mutable error : string option;                           (* a short error message when the request
-                                                              failed through the funnel (handler
-                                                              exception / timeout); read into the
-                                                              {!Access} event for the log *)
-  mutable access_sink : (Access.t -> unit) option;         (* a per-request access-log sink the
-                                                              {!Logger} paw installs; the server calls
-                                                              it with the FINAL (post-finalize)
-                                                              {!Access} event, so the log line carries
-                                                              the real post-gzip size even though the
-                                                              paw itself runs before finalize *)
+  mutable form : ((string * string) list * Multipart.part list) option;
+  (* what paws have found out *)
+  mutable assigns : Assigns.t;
+  mutable meth_override : Http.meth option;
+  mutable ip_override : string option;
+  mutable scheme_override : string option;
+  mutable route : string;  (* as it was declared, or "" *)
+  mutable path_params : (string * string) list;
+  mutable guard : (t -> t) option;  (* who is to be asked before a handler, and was not yet *)
+  (* for the log *)
+  mutable error : string option;
+  mutable access_sink : (Access.t -> unit) option;
 }
 
-(* a fresh conn for an incoming request *)
-let make ?body (req : H.request) : t =
-  { req; incoming = body; started_at = Access.now (); status = 200; resp_headers = []; resp_body = ""; state = Unset;
-    upgrade = None; stream = None; before_send = []; before_send_last = []; assigns = Assigns.empty; query_params = None;
-    cookies = None; body_params = None; files = None; meth_override = None; ip_override = None;
-    scheme_override = None; path_params = []; route = ""; guard = None; error = None; access_sink = None }
+let make ?body req =
+  { req; started_at = Access.now (); incoming = body; state = Open; status = 200; resp_headers = []; resp_body = ""; stream = None; upgrade = None;
+    before_send = []; before_send_last = []; query_params = None; cookies = None; form = None; assigns = Assigns.empty; meth_override = None;
+    ip_override = None; scheme_override = None; route = ""; path_params = []; guard = None; error = None; access_sink = None }
 
-(* ============================ server-facing consumption ====================== *)
-(* What the server reads off a finished conn to write the response. Not usually
-   needed in userland, but part of the contract (the server is a legitimate caller). *)
+(* the request *)
 
-let req (c : t) : H.request = c.req
+let req c = c.req
+let path c = c.req.path
+let raw_path c = c.req.raw_path
+let path_names c = List.map Paw_path.utf_8 (Paw_path.names (path c))
+let meth c = match c.meth_override with Some meth -> meth | None -> c.req.meth
+let host c = c.req.host
+let scheme c = match c.scheme_override with Some scheme -> scheme | None -> c.req.scheme
+let remote_ip c = match c.ip_override with Some _ as ip -> ip | None -> c.req.remote_ip
+let version c = c.req.version
+let started_at c = c.started_at
+let elapsed_us c = Access.elapsed_us ~start:c.started_at
+let req_header c name = Headers.get c.req.headers name
+let req_headers c name = Headers.get_all c.req.headers name
 
-(* the buffered response the conn answered with, if any *)
-let resp (c : t) : H.response option =
-  match c.state with
-  | Set -> Some { H.status = c.status; headers = c.resp_headers; body = c.resp_body }
-  | Unset | Halted | Upgraded | Streaming -> None
+let bearer c =
+  match req_header c "authorization" with
+  | Some said when String.length said >= 7 && Headers.ci_equal (String.sub said 0 7) "bearer " -> Some (String.trim (String.sub said 7 (String.length said - 7)))
+  | _ -> None
 
-(* the status + headers with an empty body — for running before_send over a streamed
-   or headers-only response *)
-let resp_skeleton (c : t) : H.response = { H.status = c.status; headers = c.resp_headers; body = "" }
-
-let resp_headers (c : t) = c.resp_headers
-let websocket (c : t) = c.upgrade
-let stream (c : t) : stream option = c.stream
-
-(* apply all before_send hooks to a response, in registration order (FIFO) — the
-   server calls this once the final response is materialized *)
-let apply_before_send (c : t) (r : H.response) : H.response =
-  let r = List.fold_left (fun r f -> f r) r (List.rev c.before_send) in
-  match c.before_send_last with [] -> r | last -> List.fold_left (fun r f -> f r) r (List.rev last)
-
-(* answered = anything but Unset; the runner stops feeding paws once answered *)
-let answered (c : t) : bool = c.state <> Unset
-
-(* ============================ request readers ================================ *)
-
-let path (c : t) : string = c.req.H.path
-let raw_path (c : t) : string = c.req.H.raw_path
-
-(* the effective method — a method-override paw may have replaced it *)
-let meth (c : t) : H.meth = match c.meth_override with Some m -> m | None -> c.req.H.meth
-
-let host (c : t) : string = c.req.H.host
-
-(* effective scheme/IP — a trusted-proxy paw may have rewritten them from X-Forwarded-* headers *)
-let scheme (c : t) : string = match c.scheme_override with Some s -> s | None -> c.req.H.scheme
-let remote_ip (c : t) : string option = match c.ip_override with Some _ as ip -> ip | None -> c.req.H.remote_ip
-let version (c : t) : string = c.req.H.version
-
-(* when this request started (epoch seconds), stamped at [make]. The single timer every timing
-   paw + the access log read, instead of each grabbing its own clock at entry. *)
-let started_at (c : t) : float = c.started_at
-
-(* microseconds elapsed since the request started — the request's duration so far, computed from
-   the one start stamp (see {!Access.elapsed_us}). *)
-let elapsed_us (c : t) : int = Access.elapsed_us ~start:c.started_at
-
-(* record / read a short error message for the access log (set by the server's error funnel when a
-   handler raises or times out). Not an answerer — purely observational. *)
-let set_error (c : t) (msg : string) : t = c.error <- Some msg; c
-let error (c : t) : string option = c.error
-
-(* install / read a per-request access-log sink. The {!Logger} paw sets one; the server invokes it
-   with the final post-finalize {!Access} event (so the line gets the real post-gzip size). Setting
-   it twice keeps the latest (a single logger per pipeline is the norm). Not an answerer. *)
-let request_access_log (c : t) (sink : Access.t -> unit) : t = c.access_sink <- Some sink; c
-let access_sink (c : t) : (Access.t -> unit) option = c.access_sink
-
-(* a request header, case-insensitive (the first value if repeated) *)
-let req_header (c : t) (k : string) : string option = Headers.get c.req.H.headers k
-
-(* all values for a (possibly repeated) request header, in order *)
-let req_headers (c : t) (k : string) : string list = Headers.get_all c.req.H.headers k
+(* of several proxies in a row each adds its own, and the first says how the client came *)
+let over_https c =
+  let first said = String.lowercase_ascii (String.trim (List.hd (String.split_on_char ',' said))) in
+  scheme c = "https" || Option.map first (req_header c "x-forwarded-proto") = Some "https"
 
 (* What somebody has written is a text, or it becomes one: a database refuses other bytes, and a browser that gets them over a
    websocket hangs up. *)
-let texts pairs = List.map (fun (name, value) -> (H.utf_8 name, H.utf_8 value)) pairs
+let texts pairs = List.map (fun (name, value) -> (Http.utf_8 name, Http.utf_8 value)) pairs
 
-(* query params, percent-decoded, parsed + cached on first read *)
-let query_params (c : t) : (string * string) list =
+let query_string c = c.req.query_string
+
+let query_params c =
   match c.query_params with
-  | Some p -> p
+  | Some params -> params
   | None ->
-    let p = texts (H.parse_query c.req.H.query_string) in
-    c.query_params <- Some p;
-    p
+    let params = texts (Http.parse_query c.req.query_string) in
+    c.query_params <- Some params;
+    params
 
-let query (c : t) (k : string) : string option = List.assoc_opt k (query_params c)
-let query_string (c : t) : string = c.req.H.query_string
+let query c name = List.assoc_opt name (query_params c)
 
-(* request cookies, parsed + cached on first read *)
-let cookies (c : t) : (string * string) list =
+let cookies c =
   match c.cookies with
-  | Some ck -> ck
+  | Some cookies -> cookies
   | None ->
-    let ck =
-      match Headers.get c.req.H.headers "cookie" with
-      | Some h -> Cookie.parse_header h
-      | None -> []
+    let cookies = Option.fold (req_header c "cookie") ~none:[] ~some:Cookie.parse_header in
+    c.cookies <- Some cookies;
+    cookies
+
+let cookie c name = List.assoc_opt name (cookies c)
+
+(* the body *)
+
+let body c = match c.incoming with Some source -> source | None -> Body.of_string c.req.body
+let content_type c = Option.value (req_header c "content-type") ~default:""
+let boundary c = let said = content_type c in if Multipart.is_form said then Multipart.boundary_of_content_type said else None
+
+let form c =
+  match c.form with
+  | Some form -> form
+  | None ->
+    let form =
+      if String.starts_with ~prefix:"application/x-www-form-urlencoded" (String.lowercase_ascii (content_type c)) then (texts (Http.parse_query c.req.body), [])
+      else
+        let sort (part : Multipart.part) =
+          match part.filename with
+          | None -> Either.Left (part.name, part.data)
+          | Some name -> Right { part with name = Http.utf_8 part.name; filename = Some (Http.utf_8 name) }
+        in
+        let fields, files = List.partition_map sort (Option.fold (boundary c) ~none:[] ~some:(fun boundary -> Multipart.parse ~boundary c.req.body)) in
+        (texts fields, files)
     in
-    c.cookies <- Some ck;
-    ck
+    c.form <- Some form;
+    form
 
-let cookie (c : t) (name : string) : string option = List.assoc_opt name (cookies c)
-
-(* parse the body's form fields + file parts by content type, once, into the caches *)
-let ensure_body (c : t) : unit =
-  if c.body_params = None then begin
-    let ct = Option.value (Headers.get c.req.H.headers "content-type") ~default:"" in
-    let params, files =
-      if String.starts_with ~prefix:"application/x-www-form-urlencoded" (String.lowercase_ascii ct) then
-        (H.parse_query c.req.H.body, [])
-      else if Multipart.is_form ct then
-        match Multipart.boundary_of_content_type ct with
-        | Some b ->
-          let parts = Multipart.parse ~boundary:b c.req.H.body in
-          let fields =
-            List.filter_map
-              (fun (p : Multipart.part) ->
-                if p.filename = None then Some (p.name, p.data) else None)
-              parts
-          in
-          let files =
-            List.filter_map
-              (fun (p : Multipart.part) ->
-                Option.map (fun filename -> { p with name = H.utf_8 p.name; filename = Some (H.utf_8 filename) }) p.filename)
-              parts
-          in
-          (fields, files)
-        | None -> ([], [])
-      else ([], [])
-    in
-    c.body_params <- Some (texts params);
-    c.files <- Some files
-  end
-
-let body_params (c : t) : (string * string) list = ensure_body c; Option.value c.body_params ~default:[]
-let body_param (c : t) (k : string) : string option = List.assoc_opt k (body_params c)
-
-let files (c : t) : Multipart.part list = ensure_body c; Option.value c.files ~default:[]
-let file (c : t) (name : string) : Multipart.part option =
-  List.find_opt (fun (p : Multipart.part) -> p.name = name) (files c)
-
-let body (c : t) : Body.source = match c.incoming with Some source -> source | None -> Body.of_string c.req.H.body
+let body_params c = fst (form c)
+let body_param c name = List.assoc_opt name (body_params c)
+let files c = snd (form c)
+let file c name = List.find_opt (fun (part : Multipart.part) -> part.name = name) (files c)
 
 let each_part c f =
-  match Option.bind (Headers.get c.req.headers "content-type") (fun said -> if Multipart.is_form said then Multipart.boundary_of_content_type said else None) with
-  | Some boundary ->
-    Multipart.each ~boundary (body c) (fun part -> f { part with name = H.utf_8 part.name; filename = Option.map H.utf_8 part.filename })
+  match boundary c with
+  | Some boundary -> Multipart.each ~boundary (body c) (fun part -> f { part with name = Http.utf_8 part.name; filename = Option.map Http.utf_8 part.filename })
   | None -> raise (Body.Refused (415, "this takes a form with files, which is multipart/form-data"))
 
 let limit_body c at_most =
@@ -239,7 +136,7 @@ let limit_body c at_most =
   match c.incoming with
   | None -> if String.length c.req.body > at_most then refuse () else c
   | Some source ->
-    (match Option.bind (Headers.get c.req.headers "content-length") int_of_string_opt with Some length when length > at_most -> refuse () | _ -> ());
+    (match Option.bind (req_header c "content-length") int_of_string_opt with Some length when length > at_most -> refuse () | _ -> ());
     let left = ref at_most in
     let read into =
       let n = Eio.Flow.single_read source into in
@@ -249,101 +146,126 @@ let limit_body c at_most =
     c.incoming <- Some (Body.from read);
     c
 
-let path_names (c : t) : string list = List.map Paw_path.utf_8 (Paw_path.names (path c))
+(* the route *)
 
-let path_params (c : t) : (string * string) list = c.path_params
-let path_param (c : t) (k : string) : string option = List.assoc_opt k c.path_params
-
-(* a matched route's own segment is always there: asking for one it doesn't have is a typo *)
-let segment (c : t) (k : string) : string =
-  match List.assoc_opt k c.path_params with
-  | Some v -> v
-  | None ->
-    invalid_arg
-      (Printf.sprintf "Conn.segment: the matched route has no :%s (it has %s)" k
-         (match c.path_params with [] -> "none" | ps -> String.concat ", " (List.map (fun (n, _) -> ":" ^ n) ps)))
-
-(* of several proxies in a row each adds its own, and the first says how the client came *)
-let over_https (c : t) : bool =
-  let first said = String.lowercase_ascii (String.trim (List.hd (String.split_on_char ',' said))) in
-  scheme c = "https" || Option.map first (req_header c "x-forwarded-proto") = Some "https"
-
-(* the token of [Authorization: Bearer <token>] — the scheme is case-insensitive (RFC 7235) *)
-let bearer (c : t) : string option =
-  match req_header c "authorization" with
-  | Some v when String.length v >= 7 && String.lowercase_ascii (String.sub v 0 7) = "bearer " ->
-    Some (String.trim (String.sub v 7 (String.length v - 7)))
-  | _ -> None
-
-(* the value for [k], checked in order: path param, then query string, then form body *)
-let param (c : t) (k : string) : string option =
-  match List.assoc_opt k c.path_params with
-  | Some v -> Some v
-  | None -> ( match query c k with Some v -> Some v | None -> body_param c k)
-
-(* ============================ typed assigns ================================== *)
-(* request-scoped, type-safe key/value storage; no casts (see {!Assigns}) *)
-
-let assign (c : t) (k : 'a Assigns.key) (v : 'a) : t =
-  c.assigns <- Assigns.set c.assigns k v;
-  c
-
-let get (c : t) (k : 'a Assigns.key) : 'a option = Assigns.get c.assigns k
-let get_exn (c : t) (k : 'a Assigns.key) : 'a = Assigns.get_exn c.assigns k
-
-(* ============================ response builders ============================== *)
-(* These mutate the response but do NOT answer (state stays Unset), so a middleware
-   can set a header/cookie and let the pipeline keep running; the value survives a
-   later answering paw. The sole exception is documented on [set_status]. *)
-
-(* set/override the response status. With no prior response this DOES answer (an empty
-   body) — the one set_* that's terminal; after an answering paw it just overrides. *)
-let set_status code (c : t) : t =
-  c.status <- code;
-  if c.state = Unset then c.state <- Set;
-  c
-
-(* add a response header (assoc list; accumulates, most-recent first) *)
-let set_header (c : t) (k : string) (v : string) : t =
-  c.resp_headers <- (k, v) :: c.resp_headers;
-  c
-
-(* set a response cookie — a Set-Cookie header (does NOT answer) *)
-let set_cookie (c : t) ?path ?domain ?max_age ?expires ?secure ?http_only ?same_site
-    (name : string) (value : string) : t =
-  let sc =
-    Cookie.to_set_cookie ~name ~value ?path ?domain ?max_age ?expires ?secure
-      ?http_only ?same_site ()
-  in
-  c.resp_headers <- ("set-cookie", sc) :: c.resp_headers;
-  c
-
-(* expire a cookie now (empty value, Max-Age=0, Expires in the past) *)
-let delete_cookie (c : t) ?path ?domain (name : string) : t =
-  let sc =
-    Cookie.to_set_cookie ~name ~value:"" ?path ?domain ~max_age:0 ~expires:0.0 ()
-  in
-  c.resp_headers <- ("set-cookie", sc) :: c.resp_headers;
-  c
-
-(* override the effective method (used by a method-override paw) *)
-let override_method (c : t) (m : H.meth) : t = c.meth_override <- Some m; c
-
-(* override the effective client IP / scheme (used by a trusted-proxy paw from forwarded headers) *)
-let override_remote_ip (c : t) (ip : string) : t = c.ip_override <- Some ip; c
-let override_scheme (c : t) (s : string) : t = c.scheme_override <- Some s; c
-
-(* set the captured path params (used by a :param/route) *)
 let set_route c route = c.route <- route
 let route c = if c.route = "" then None else Some c.route
-let set_path_params (c : t) (ps : (string * string) list) : t = c.path_params <- ps; c
+let set_path_params c params = c.path_params <- params; c
+let path_params c = c.path_params
+let path_param c name = List.assoc_opt name c.path_params
+
+let segment c name =
+  match path_param c name with
+  | Some value -> value
+  | None ->
+    let there = match c.path_params with [] -> "none" | several -> String.concat ", " (List.map (fun (name, _) -> ":" ^ name) several) in
+    invalid_arg (Printf.sprintf "Conn.segment: the matched route has no :%s (it has %s)" name there)
+
+let param c name =
+  match path_param c name with
+  | Some _ as value -> value
+  | None -> ( match query c name with Some _ as value -> value | None -> body_param c name)
+
+(* what paws tell each other *)
+
+let assign c key value = c.assigns <- Assigns.set c.assigns key value; c
+let get c key = Assigns.get c.assigns key
+let get_exn c key = Assigns.get_exn c.assigns key
+let override_method c meth = c.meth_override <- Some meth; c
+let override_remote_ip c ip = c.ip_override <- Some ip; c
+let override_scheme c scheme = c.scheme_override <- Some scheme; c
+let set_error c why = c.error <- Some why; c
+let error c = c.error
+let request_access_log c sink = c.access_sink <- Some sink; c
+let access_sink c = c.access_sink
+
+(* for the answer to come *)
+
+let set_header c name value = c.resp_headers <- (name, value) :: c.resp_headers; c
+
+let set_cookie c ?path ?domain ?max_age ?expires ?secure ?http_only ?same_site name value =
+  set_header c "set-cookie" (Cookie.to_set_cookie ~name ~value ?path ?domain ?max_age ?expires ?secure ?http_only ?same_site ())
+
+let delete_cookie c ?path ?domain name = set_cookie c ?path ?domain ~max_age:0 ~expires:0. name ""
+
+let before_send ?(last = false) c hook =
+  if last then c.before_send_last <- hook :: c.before_send_last else c.before_send <- hook :: c.before_send;
+  c
+
+let apply_before_send c resp =
+  let apply hooks resp = match hooks with [] -> resp | _ -> List.fold_left (fun resp hook -> hook resp) resp (List.rev hooks) in
+  apply c.before_send_last (apply c.before_send resp)
+
+(* the answer *)
+
+let set_status code c =
+  c.status <- code;
+  if c.state = Open then c.state <- Answered;
+  c
+
+let respond c (r : Http.response) =
+  c.status <- r.status;
+  (* there is one content type, and it is that of the answer *)
+  c.resp_headers <- r.headers @ (if Headers.mem r.headers "content-type" then Headers.delete c.resp_headers "content-type" else c.resp_headers);
+  c.resp_body <- r.body;
+  c.state <- Answered;
+  c
+
+let fail ?error c (r : Http.response) =
+  c.error <- error;
+  c.resp_headers <- (if Headers.mem r.headers "cache-control" then [] else [ ("cache-control", "no-store") ]);
+  c.stream <- None;
+  c.upgrade <- None;
+  respond c r
+
+(* without a status of its own an answer has the one that was set before it, or 200 *)
+let send ?status ?headers ~content_type c body = respond c (Http.respond ~status:(Option.value status ~default:c.status) ?headers ~content_type body)
+let text ?status ?headers = send ?status ?headers ~content_type:"text/plain; charset=utf-8"
+let html ?status ?headers = send ?status ?headers ~content_type:"text/html; charset=utf-8"
+let json ?status ?headers = send ?status ?headers ~content_type:"application/json"
+
+let redirect ?status c location =
+  let usual () = if c.status / 100 = 3 then c.status else match c.req.meth with GET | HEAD -> 302 | _ -> 303 in
+  c.status <- (match status with Some status -> status | None -> usual ());
+  if c.state = Open then c.state <- Answered;
+  set_header c "location" (Paw_path.address location)
+
+(* the name twice: in letters that every browser knows, and as it is (RFC 6266) *)
+let to_keep c name =
+  let name = Filename.basename name in
+  let plain = String.map (function ('"' | '\\') -> '_' | ' ' .. '~' as letter -> letter | _ -> '_') name in
+  set_header c "content-disposition" (Printf.sprintf "attachment; filename=\"%s\"; filename*=UTF-8''%s" plain (Http.percent_encode name))
+
+let download c ?content_type ~filename body = send (to_keep c filename) ~content_type:(Option.value content_type ~default:(Mime.of_path filename)) body
+let streaming c stream = c.stream <- Some stream; c.state <- Streaming; c
+
+let send_file c ?content_type ?download ~path () =
+  let c = Option.fold download ~none:c ~some:(to_keep c) in
+  streaming c (File (path, Option.value content_type ~default:(Mime.of_path path)))
+
+let send_chunked c ?(content_type = "application/octet-stream") produce = streaming c (Chunked (content_type, produce))
+
+let upgrade c ?origins ?(protocols = []) ?(max_message = Ws.max_message_size) setup =
+  c.upgrade <- Some { setup; origins = Option.map (List.map Origin.rule) origins; protocols; max_message };
+  c.state <- Upgraded;
+  c
+
+let halt c = if c.state = Open then c.state <- Halted; c
+
+(* what the server asks for *)
+
+let answered c = c.state <> Open
+let resp_skeleton c = { Http.status = c.status; headers = c.resp_headers; body = "" }
+let resp c = if c.state = Answered then Some { Http.status = c.status; headers = c.resp_headers; body = c.resp_body } else None
+let resp_headers c = c.resp_headers
+let stream c = c.stream
+let websocket c = c.upgrade
 
 (* between a route and its handler *)
 
-let guard (c : t) (paw : t -> t) : t = c.guard <- Some paw; c
+let guard c paw = c.guard <- Some paw; c
 
-(* a route has matched: what guards it is asked first, once *)
-let enter (c : t) (handler : t -> t) : t =
+let enter c handler =
   match c.guard with
   | None -> handler c
   | Some guard ->
@@ -352,149 +274,43 @@ let enter (c : t) (handler : t -> t) : t =
     if answered c then c else handler c
 
 (* does the answer give away something? Not one that refuses or sends elsewhere, and not what a browser asks beforehand *)
-let gives (c : t) : bool =
-  match c.state with Set -> c.status < 300 && meth c <> H.OPTIONS | Streaming | Upgraded -> true | Unset | Halted -> false
+let gives c = match c.state with Answered -> c.status < 300 && meth c <> OPTIONS | Streaming | Upgraded -> true | Open | Halted -> false
 
 (* somebody has answered without [enter]: the answer is kept back while the guard is asked *)
-let check_answer (c : t) : t =
-  if c.guard = None || not (gives c) then c
+let check_answer c =
+  if Option.is_none c.guard || not (gives c) then c
   else begin
-    let status = c.status and headers = c.resp_headers and body = c.resp_body and state = c.state and upgrade = c.upgrade and stream = c.stream in
+    let { status; resp_headers; resp_body; state; upgrade; stream; _ } = c in
     c.status <- 200;
     c.resp_headers <- [];
     c.resp_body <- "";
-    c.state <- Unset;
+    c.state <- Open;
     c.upgrade <- None;
     c.stream <- None;
     enter c (fun c ->
         c.status <- status;
-        c.resp_headers <- c.resp_headers @ headers;
-        c.resp_body <- body;
+        c.resp_headers <- c.resp_headers @ resp_headers;
+        c.resp_body <- resp_body;
         c.state <- state;
         c.upgrade <- upgrade;
         c.stream <- stream;
         c)
   end
 
-(* register a hook run on the final response just before sending. O(1): we prepend and
-   reverse on apply, so hooks run in registration order (FIFO). This is how a paw
-   touches the RESPONSE (compression, security headers, logging) without answering. *)
-let before_send ?(last = false) (c : t) (f : H.response -> H.response) : t =
-  if last then c.before_send_last <- f :: c.before_send_last else c.before_send <- f :: c.before_send;
-  c
-
-(* ============================ answerers ===================================== *)
-(* These set a response and short-circuit the rest of the pipeline (state <> Unset). *)
-
-(* answer from a full {!H.response}. Pre-set headers (from set_header) are preserved;
-   the answer's content-type wins so exactly one ships. *)
-let respond (c : t) (r : H.response) : t =
-  c.status <- r.H.status;
-  let prior =
-    if Headers.mem r.H.headers "content-type" then
-      Headers.delete c.resp_headers "content-type"
-    else c.resp_headers
-  in
-  c.resp_headers <- r.H.headers @ prior;
-  c.resp_body <- r.H.body;
-  c.state <- Set;
-  c
-
-let fail ?error (c : t) (r : H.response) : t =
-  c.error <- error;
-  c.resp_headers <- (if Headers.mem r.H.headers "cache-control" then [] else [ ("cache-control", "no-store") ]);
-  c.stream <- None;
-  c.upgrade <- None;
-  respond c r
-
-(* without a status of its own an answer has the one that was set before it: 200, unless [set_status] was there *)
-let send ?status ?headers ~content_type (c : t) (body : string) : t =
-  respond c (H.respond ~status:(Option.value status ~default:c.status) ?headers ~content_type body)
-
-let text ?status ?headers = send ?status ?headers ~content_type:"text/plain; charset=utf-8"
-let html ?status ?headers = send ?status ?headers ~content_type:"text/html; charset=utf-8"
-let json ?status ?headers = send ?status ?headers ~content_type:"application/json"
-
-(* answer with a redirect: a Location header + a 3xx status (302 by default) *)
-(* the default status follows the request: after a POST (or any unsafe method) it is 303 See Other —
-   "GET this next", the post-redirect-get status; after a GET/HEAD, 302 Found *)
-let redirect ?status (c : t) (location : string) : t =
-  let status =
-    match status with
-    | Some s -> s
-    | None when c.status / 100 = 3 -> c.status
-    | None -> ( match c.req.H.meth with H.GET | H.HEAD -> 302 | _ -> 303)
-  in
-  c.resp_headers <- ("location", Paw_path.address location) :: c.resp_headers;
-  c.status <- status;
-  if c.state = Unset then (c.resp_body <- ""; c.state <- Set);
-  c
-
-(* RFC 6266 Content-Disposition for an attachment: a sanitized ASCII [filename="…"] (control chars,
-   quotes and backslashes neutralized so a crafted name can't inject a header) PLUS an RFC 5987
-   [filename*=UTF-8''…] so non-ASCII names survive in modern browsers. Only the basename is used. *)
-let attachment_disposition (filename : string) : string =
-  let base = Filename.basename filename in
-  let ascii = String.map (fun ch -> if ch = '"' || ch = '\\' || Char.code ch < 0x20 || Char.code ch > 0x7e then '_' else ch) base in
-  Printf.sprintf "attachment; filename=\"%s\"; filename*=UTF-8''%s" ascii (H.percent_encode base)
-
-(* stream a file from disk; the content type defaults to the path's MIME type. [download:name] serves
-   it as an attachment (the browser saves it as [name] instead of rendering it). *)
-let send_file (c : t) ?content_type ?download ~(path : string) () : t =
-  let ct = match content_type with Some t -> t | None -> Mime.of_path path in
-  let c = match download with Some name -> set_header c "content-disposition" (attachment_disposition name) | None -> c in
-  c.stream <- Some (File (path, ct));
-  c.state <- Streaming;
-  c
-
-(* answer with in-memory bytes as a downloadable attachment (a generated CSV / PDF / report). The
-   content type defaults to [filename]'s MIME type. *)
-let download (c : t) ?content_type ~(filename : string) (body : string) : t =
-  let ct = match content_type with Some t -> t | None -> Mime.of_path filename in
-  send (set_header c "content-disposition" (attachment_disposition filename)) ~content_type:ct body
-
-(* stream a chunked (Transfer-Encoding: chunked) body: [produce emit] is run by the
-   server, calling [emit] for each chunk. Use content-type "text/event-stream" for SSE. *)
-let send_chunked (c : t) ?(content_type = "application/octet-stream")
-    (produce : (string -> unit) -> unit) : t =
-  c.stream <- Some (Chunked (content_type, produce));
-  c.state <- Streaming;
-  c
-
-(* answer by upgrading to a websocket; [setup] receives the live channel *)
-let upgrade (c : t) ?origins ?(protocols = []) ?(max_message = Ws.max_message_size) setup : t =
-  c.upgrade <- Some { setup; origins = Option.map (List.map Origin.rule) origins; protocols; max_message };
-  c.state <- Upgraded;
-  c
-
-(* explicitly halt without a response — rare; mostly answering implies a halt *)
-let halt (c : t) : t =
-  if c.state = Unset then c.state <- Halted;
-  c
-
-(* a compact toplevel rendering — method, path, and the response status once one is set — so a [Conn.t]
-   shows as e.g. [<conn GET /users → 200>] in the REPL instead of [<abstr>]. *)
-let pp fmt (c : t) =
-  let status = match resp c with Some r -> Printf.sprintf " \xe2\x86\x92 %d" r.H.status | None -> "" in
-  Format.fprintf fmt "<conn %s %s%s>" (H.string_of_meth (meth c)) (path c) status
-
-(* The conn a RENDER is serving — bound around an SSR app's render (Endpoint.app), so a page's
-   server-only data fetcher can read the session / a cookie / the signed-in user the way a Next server
-   component reads cookies(). Fiber-local (concurrent renders never share it; forked fetch fibers inherit
-   it); a plain ref when no Eio scheduler runs (unit tests). Only renders pay for the binding — a plain
-   route never touches it. *)
-let _current_key : t Eio.Fiber.key = Eio.Fiber.create_key ()
-let _current_fallback : t option ref = ref None
-
-let current () =
-  match (try Eio.Fiber.get _current_key with Stdlib.Effect.Unhandled _ -> None) with
-  | Some c -> Some c
-  | None -> !_current_fallback
+(* The connection for which a page is rendered. Each fiber has its own, and those that it starts have it, too. A test without an event loop
+   has no fibers. *)
+let rendered : t Eio.Fiber.key = Eio.Fiber.create_key ()
+let rendered_without_eio = ref None
+let of_fiber () = match Eio.Fiber.get rendered with found -> Some found | exception Stdlib.Effect.Unhandled _ -> None
+let current () = match of_fiber () with Some (Some c) -> Some c | Some None | None -> !rendered_without_eio
 
 let with_current c f =
-  match (try `Eio (ignore (Eio.Fiber.get _current_key : t option)) with Stdlib.Effect.Unhandled _ -> `Plain) with
-  | `Eio () -> Eio.Fiber.with_binding _current_key c f
-  | `Plain ->
-    let saved = !_current_fallback in
-    _current_fallback := Some c;
-    Fun.protect f ~finally:(fun () -> _current_fallback := saved)
+  match of_fiber () with
+  | Some _ -> Eio.Fiber.with_binding rendered c f
+  | None ->
+    let before = !rendered_without_eio in
+    rendered_without_eio := Some c;
+    Fun.protect f ~finally:(fun () -> rendered_without_eio := before)
+
+let pp out c =
+  Format.fprintf out "<conn %s %s%s>" (Http.string_of_meth (meth c)) (path c) (if c.state = Answered then Printf.sprintf " → %d" c.status else "")

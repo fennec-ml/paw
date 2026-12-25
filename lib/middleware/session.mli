@@ -72,7 +72,9 @@ val active : Conn.t -> bool
     @param ttl so many seconds after the last {!store.save} it forgets one (default: a day) *)
 val memory_store : ?ttl:float -> unit -> store
 
-(** {1 Tokens} the same as {!Token.sign} and {!Token.verify} *)
+(** {1 Tokens}
+
+    The same as {!Token.sign} and {!Token.verify}. *)
 
 val sign : secret:string -> string -> string
 val verify : secret:string -> string -> string option

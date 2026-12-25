@@ -1,73 +1,108 @@
-(** The connection a request flows through — the single value every paw touches.
+(** A request on its way through the paws, and what has become of its answer.
 
-    Inspired by Plug's conn, with two deliberate departures OCaml lets us make where the BEAM
-    couldn't: TYPED assigns (no untyped map, no casts, no need for Plug's separate [private]
-    store), and a MUTABLE-backed value with the same [conn -> conn] pipe API (a setter
-    mutates in place and returns the same conn, so N paws don't allocate N records — safe
-    under Eio: one conn per request, one fiber, never shared).
-
-    The type is abstract: build the response only through the functions here. Building it
-    (status/headers/cookies) does NOT answer — the pipeline keeps running; only an
-    {e answerer} (a body, redirect, stream, halt, or upgrade) short-circuits the rest.
-
-    A handler is a paw [Conn.t -> Conn.t]: read the request, optionally build the response,
-    then answer. Builders return the conn so a later answerer short-circuits the pipeline:
+    A handler reads from it, and gives it back with an answer. {!Paw} has the functions that nearly every handler needs, with the connection as
+    the last argument where they answer. Here it is always the first one.
 
     {[
       let show c =
         match Hashtbl.find_opt users (Conn.segment c "id") with
         | None -> Conn.text ~status:404 c "nobody has this number"
-        | Some name -> Conn.text (Conn.set_header c "cache-control" "max-age=60") name
+        | Some name -> Conn.text (Conn.set_header c "Cache-Control" "max-age=60") name
     ]}
 
-    Server-side only — conns never cross to the client. *)
+    It belongs to the fiber of its request. A function that gives it back has changed it, and not made another one. *)
 
-(** The mutable request/response carrier that flows through a paw pipeline. One conn per
-    request, one fiber — never shared. Build the response through the setters and answerers
-    below; the server reads {!resp}, {!stream}, or {!websocket} after the pipeline runs. *)
 type t
 
-(** A streamed response body the server writes without buffering. *)
-type stream =
-  | File of string * string                          (** path, content-type *)
-  | Chunked of string * ((string -> unit) -> unit)   (** content-type, producer fed an [emit] *)
+(** {1 The request} *)
 
-(** {1 Construction & server-facing consumption} *)
-
-(** A fresh conn for a request (the server calls this; tests may too).
-    @param body to read it from, for a route that takes it as it comes: that of the request is empty then *)
-val make : ?body:Body.source -> Http.request -> t
-
-(** The request. *)
 val req : t -> Http.request
 
-(** The buffered response the conn answered with, if any (the server reads this). *)
-val resp : t -> Http.response option
+(** The method, or the one that {!Method_override} has found in a form. *)
+val meth : t -> Http.meth
 
-(** The status + headers with an empty body — for running before_send over a streamed or
-    headers-only response. *)
-val resp_skeleton : t -> Http.response
+(** The path of the address, without the query. It has one form, however a client writes it: no empty names, no ["."] and
+    [".."], no slash at the end, nothing escaped that need not be. So [//admin/./users/%35/] is ["/admin/users/5"] here, and
+    a rule can compare it as it is; whether it is below another one is what {!Paw.under} asks. *)
+val path : t -> string
 
-(** The headers that were set so far. *)
-val resp_headers : t -> Headers.t
+(** The path as the client wrote it. No rule may go by this one, for there are many ways to write the same path: it is for
+    a signature that was made over it. *)
+val raw_path : t -> string
 
-(** What {!upgrade} was given. *)
-type websocket = { setup : Ws_channel.t -> unit; origins : Origin.rule list option; protocols : string list; max_message : int }
+(** The names in the path, as they are meant, for whoever reads it without a route: [/tags/AC%2FDC] has
+    [["tags"; "AC/DC"]]. *)
+val path_names : t -> string list
 
-(** The websocket that this request becomes, if a paw has said so. *)
-val websocket : t -> websocket option
+(** In small letters, and without a port. *)
+val host : t -> string
 
-(** The pending streamed response, if any. *)
-val stream : t -> stream option
+(** ["http"] or ["https"], as the client came to this server, or to the proxy that {!Trusted_proxy} believes. *)
+val scheme : t -> string
 
-(** Apply all registered before_send hooks to a response (the server calls this once). *)
-val apply_before_send : t -> Http.response -> Http.response
+(** Whether the client came over HTTPS: to this server, or to a proxy in front of it which says so in [X-Forwarded-Proto]. Anybody
+    can write that header, so this is for what a client who lies only does to itself: a cookie that is marked [Secure], no redirect
+    to where the client is already. For anything else ask {!scheme}, behind {!Trusted_proxy}. *)
+val over_https : t -> bool
 
-(** Has the conn answered? (a response, a halt, an upgrade, or a stream). The runner stops
-    feeding paws once answered. *)
-val answered : t -> bool
+(** The address of the client, or of the proxy in front of this server, unless {!Trusted_proxy} has found out who is behind it. [None] for one that came
+    over a socket that is a file. *)
+val remote_ip : t -> string option
 
-(** {1 Request readers} *)
+(** ["HTTP/1.1"], ["HTTP/1.0"] or ["HTTP/2.0"]. *)
+val version : t -> string
+
+(** A header, whether its name is written in large or in small letters. If it is there more than once, the first one. *)
+val req_header : t -> string -> string option
+
+val req_headers : t -> string -> string list
+
+(** The token of [Authorization: Bearer …]. *)
+val bearer : t -> string option
+
+val cookies : t -> (string * string) list
+val cookie : t -> string -> string option
+
+(** {2 The route} *)
+
+(** What [:name] or [*name] in the route stands for. A name that the route does not have is a mistake in the program, and raises
+    [Invalid_argument].
+
+    It is the text as it is meant: of [/tags/gr%C3%BCn] it is ["gr\195\188n"], and of [/tags/AC%2FDC] it is ["AC/DC"]. A visitor has written it, and it can be
+    [../..]: a file is found by what a database says of it, or in a folder with {!Static}. What [*name] stands for has each of its names so, with a
+    slash between two of them; one that belongs to a name stays [%2F] there. *)
+val segment : t -> string -> string
+
+(** The same, for whoever does not know the route. *)
+val path_param : t -> string -> string option
+
+val path_params : t -> (string * string) list
+
+(** The route that has matched, as it was declared: [/users/:id]. For counting and for a log, where [/users/42] and [/users/43] are one. *)
+val route : t -> string option
+
+(** {2 The query}
+
+    What a visitor has written is always a text: U+FFFD stands for bytes that are none, here and in forms. *)
+
+val query : t -> string -> string option
+val query_params : t -> (string * string) list
+
+(** As it came, still encoded, and without the question mark. *)
+val query_string : t -> string
+
+(** {2 A form, and other bodies} *)
+
+val body_param : t -> string -> string option
+val body_params : t -> (string * string) list
+
+(** A file, by the name of its field, all of it in memory. *)
+val file : t -> string -> Multipart.part option
+
+val files : t -> Multipart.part list
+
+(** A value of this name, from the route, or else from the query, or else from the form. *)
+val param : t -> string -> string option
 
 (** The body, to be read once. For a route with [~body:(`Stream n)] it is still on its way: see {!Body}. *)
 val body : t -> Body.source
@@ -89,158 +124,73 @@ val each_part : t -> (Multipart.incoming -> unit) -> unit
     {!Body_limit} is the paw for it. *)
 val limit_body : t -> int -> t
 
-(** The path of the address, without the query. It has one form, however a client writes it: no empty names, no ["."] and
-    [".."], no slash at the end, nothing escaped that need not be. So [//admin/./users/%35/] is ["/admin/users/5"] here, and
-    a rule can compare it as it is; whether it is below another one is what {!Paw.under} asks. *)
-val path : t -> string
+(** {1 The answer}
 
-(** The path as the client wrote it. No rule may go by this one, for there are many ways to write the same path: it is for
-    a signature that was made over it. *)
-val raw_path : t -> string
+    Once there is one, no other paw is asked. *)
 
-(** The effective method (a method-override paw may have replaced it). *)
-val meth : t -> Http.meth
+(** @param status without it the one of {!set_status}, or else 200 *)
+val text : ?status:int -> ?headers:(string * string) list -> t -> string -> t
 
-(** The [Host] header value (without port). Used for host-based routing. *)
-val host : t -> string
+val html : ?status:int -> ?headers:(string * string) list -> t -> string -> t
 
-(** ["http"] or ["https"] — from the transport, or the value a trusted-proxy paw forwarded. *)
-val scheme : t -> string
+(** The text is JSON already. *)
+val json : ?status:int -> ?headers:(string * string) list -> t -> string -> t
 
-(** Whether the client came over HTTPS: to this server, or to a proxy in front of it which says so in [X-Forwarded-Proto]. Anybody
-    can write that header, so this is for what a client who lies only does to itself: a cookie that is marked [Secure], no redirect
-    to where the client is already. For anything else ask {!scheme}, behind {!Trusted_proxy}. *)
-val over_https : t -> bool
+(** Anything else. *)
+val send : ?status:int -> ?headers:(string * string) list -> content_type:string -> t -> string -> t
 
-(** The client IP — from the transport (may be a proxy address), or the real client a trusted-proxy
-    paw extracted from [X-Forwarded-For]. *)
-val remote_ip : t -> string option
+(** Its headers are added to those that were set before, but for the content type, of which there is one. *)
+val respond : t -> Http.response -> t
 
-(** The HTTP version string (["HTTP/1.1"], ["HTTP/1.0"] or ["HTTP/2.0"]). *)
-val version : t -> string
+(** To another address. Letters that none can have are escaped; a name that may have a slash or a question mark in it goes through
+    {!Http.percent_encode} first.
+    @param status without it a 303 after a form, so that the browser goes on with GET, and a 302 after a GET *)
+val redirect : ?status:int -> t -> string -> t
 
-(** When this request started, epoch seconds — stamped once at {!make}. This is the single request
-    timer the logger, the metrics callback, and the response-time header all read, instead of each
-    grabbing its own clock at entry. *)
-val started_at : t -> float
+(** A file, sent as it is read. If there is none it is a 404. So it is for a path with [..] in it, and the log says why: no name that a visitor has
+    written may lead out of a folder.
+    @param download the name under which the browser keeps it, instead of showing it *)
+val send_file : t -> ?content_type:string -> ?download:string -> path:string -> unit -> t
 
-(** Microseconds elapsed since the request started (its duration so far), computed from the one
-    {!started_at} stamp. *)
-val elapsed_us : t -> int
+(** Something that was made here, for the browser to keep as a file. *)
+val download : t -> ?content_type:string -> filename:string -> string -> t
 
-(** [set_error c msg] records a short error message for the access log — set by the server's error
-    funnel when a handler raises or times out. Purely observational (not an answerer). *)
-val set_error : t -> string -> t
+(** An answer that is made while it is sent: the function gets another one, which sends a piece and waits until the client takes it. What it raises
+    cuts the answer off, so that the client sees that something is missing, and stands in the log. {!Sse} has events.
 
-(** The recorded access-log error message, if any (see {!set_error}). *)
-val error : t -> string option
+    {[
+      let numbers c = Conn.send_chunked c ~content_type:"text/plain" (fun send -> for n = 1 to 1_000_000 do send (string_of_int n ^ "\n") done)
+    ]} *)
+val send_chunked : t -> ?content_type:string -> ((string -> unit) -> unit) -> t
 
-(** [request_access_log c sink] installs a per-request access-log [sink] that the server invokes with
-    the FINAL (post-finalize) {!Access} event — so the line carries the real post-gzip body size even
-    though the logger paw runs before finalize. Setting it twice keeps the latest. Purely observational
-    (not an answerer). It is the plumbing under the logger paw: to log requests, use {!Paw.Logger}
-    instead. *)
-val request_access_log : t -> (Access.t -> unit) -> t
+(** The request becomes a websocket, and the function gets its channel. For one at a path of its own there is {!Websocket.make}, which
+    says what the others are for. *)
+val upgrade : t -> ?origins:string list -> ?protocols:string list -> ?max_message:int -> (Ws_channel.t -> unit) -> t
 
-(** The installed per-request access-log sink, if any (the server reads this after finalize). *)
-val access_sink : t -> (Access.t -> unit) option
+(** No answer, and no other paw is asked: a 404. *)
+val halt : t -> t
 
-(** A request header, case-insensitive (the first value if repeated). *)
-val req_header : t -> string -> string option
+(** What goes wrong. What the paws around the handler have set up stays, so the answer is logged, counted and has their headers; what the handler had
+    prepared for an answer of its own goes. Nobody keeps it, unless it says so itself.
+    @param error for the log *)
+val fail : ?error:string -> t -> Http.response -> t
 
-(** All values of a (repeatable) request header, in order. *)
-val req_headers : t -> string -> string list
+(** {2 Before the answer} *)
 
-(** Query params (parsed + percent-decoded lazily on first read, cached). Always texts: U+FFFD stands for bytes that are no UTF-8,
-    here as in {!body_params} and in the names of {!files}. *)
-val query_params : t -> (string * string) list
-
-(** A single query parameter value by name (case-sensitive). *)
-val query : t -> string -> string option
-
-(** The raw query string as it arrived — still percent-encoded, without the [?]; [""] when none. *)
-val query_string : t -> string
-
-(** Request cookies (parsed lazily). These read cookies sent by the browser on this request.
-    To write a response cookie, use {!set_cookie}; to expire one, use {!delete_cookie};
-    to persist request-to-request state, prefer {!Session.make}. *)
-val cookies : t -> (string * string) list
-
-(** Read a request cookie's value by name. This does not inspect pending response
-    [Set-Cookie] headers. *)
-val cookie : t -> string -> string option
-
-(** Form body fields ([application/x-www-form-urlencoded] or [multipart/form-data], parsed
-    lazily by content type). *)
-val body_params : t -> (string * string) list
-
-(** A single form field value by name. *)
-val body_param : t -> string -> string option
-
-(** Uploaded file parts from a [multipart/form-data] request body. Use this for incoming file
-    upload handlers. Those that are too large for the memory come with {!each_part}. *)
-val files : t -> Multipart.part list
-
-(** Accept a file upload: the uploaded file part (a [multipart/form-data] field) by form field name —
-    its filename, content type and bytes. *)
-val file : t -> string -> Multipart.part option
-
-(** The names in the path, as they are meant, for whoever reads it without a route: [/tags/AC%2FDC] has
-    [["tags"; "AC/DC"]]. *)
-val path_names : t -> string list
-
-(** The route that has matched, as it was declared: [/users/:id]. For counting and for a log, where [/users/42] and [/users/43] are one. *)
-val route : t -> string option
-
-(** What the [:name]s and the [*splat] of the matched route have captured, see {!path_param}. *)
-val path_params : t -> (string * string) list
-
-(** Read a path parameter by its name: what a [:name] or a [*splat] of the route has captured, so [path_param c "id"] of
-    [/users/42] is [Some "42"] in the route [/users/:id]. [None] if the route has no such name.
-
-    It is the name as it is meant: of [/tags/gr%C3%BCn] it is ["gr\195\188n"], of [/tags/AC%2FDC] it is ["AC/DC"]. So it is a
-    visitor's text like one from a form, and may have a slash in it or be more than one step up, [../..]: a file is looked
-    up by what the database says of it, or in a folder with {!Static}. A [*splat] has each of its names so, with a slash
-    between two of them; one that belongs to a name stays [%2F] there. *)
-val path_param : t -> string -> string option
-
-(** A value by name, checked in order: path param, query string, then form body. *)
-val param : t -> string -> string option
-
-(** [segment c "slug"] — the matched route's [:slug], as a plain string: a route only matches with
-    all its segments, so there is no [None] to handle. Raises [Invalid_argument] naming the route's
-    real segments when it has no such name (a typo). *)
-val segment : t -> string -> string
-
-(** [bearer c] — the token of an [Authorization: Bearer <token>] header (any case of the scheme), or
-    [None]. For a guard over many routes, {!Bearer_auth}. *)
-val bearer : t -> string option
-
-(** {1 Typed assigns} — request-scoped, type-safe key/value storage (see {!Assigns}). *)
-
-(** Store a typed value under a key for downstream paws to retrieve. *)
-val assign : t -> 'a Assigns.key -> 'a -> t
-
-(** Retrieve a typed assign value; [None] if the key was never set. *)
-val get : t -> 'a Assigns.key -> 'a option
-
-(** Get or [Invalid_argument] — for a key an upstream paw guarantees. *)
-val get_exn : t -> 'a Assigns.key -> 'a
-
-(** {1 Response builders} — mutate the response WITHOUT answering; the pipeline continues. *)
-
-(** Set the status code of the response. The answer that follows has it, unless it names one itself; after an answer it
-    replaces the code, and alone it answers with an empty body.
+(** The answer that follows has it, unless it names one itself. After an answer it takes the place of its status, and alone it is an answer without a body.
     {[ let created c body = Conn.json (Conn.set_status 201 c) body ]} *)
 val set_status : int -> t -> t
 
-(** Add a response header (accumulates; survives a later answering paw). *)
+(** Adds one to the answer, whichever it will be. *)
 val set_header : t -> string -> string -> t
 
-(** Set a response cookie (adds [Set-Cookie], does not answer). Use for small browser
-    preferences, one-off flags, and remember-me style response cookies. Defaults:
-    [path="/"], [http_only=true], [same_site=Lax]; [SameSite=None] implies [Secure].
-    For request-to-request application state, prefer {!Session.make}. *)
+(** The browser keeps it and sends it along from then on. For what the app wants to know of a visitor there is {!Session}, whose cookie nobody can
+    change.
+    @param path only below this one: ["/"] without it
+    @param domain for all hosts below this one
+    @param max_age so many seconds, or else until the browser is closed
+    @param http_only no script can read it, unless this is [false]
+    @param same_site [Lax] without it: pages of others do not send it along with a form *)
 val set_cookie :
   t ->
   ?path:string ->
@@ -254,101 +204,25 @@ val set_cookie :
   string ->
   t
 
-(** Expire a response cookie now by emitting a matching [Set-Cookie] deletion. The [path] and
-    [domain] should match the cookie that was originally set. *)
+(** With the [path] and [domain] that it was set with. *)
 val delete_cookie : t -> ?path:string -> ?domain:string -> string -> t
 
-(** Set the effective method (used by a method-override paw). *)
-val override_method : t -> Http.meth -> t
-
-(** Set the effective client IP (used by a trusted-proxy paw, from [X-Forwarded-For]). Thereafter
-    {!remote_ip} returns this value. *)
-val override_remote_ip : t -> string -> t
-
-(** Set the effective scheme (used by a trusted-proxy paw, from [X-Forwarded-Proto]). Thereafter
-    {!scheme} returns this value. *)
-val override_scheme : t -> string -> t
-
-(** Said by the routes of an endpoint when one of them matches. *)
-val set_route : t -> string -> unit
-
-(** Set the captured path params (used by a :param/route). *)
-val set_path_params : t -> (string * string) list -> t
-
-(** Register a hook run on the final response just before sending (FIFO). The way a paw
-    touches the RESPONSE (compression, security headers, logging) without answering. [~last:true]
-    runs it after every ordinary hook, registered before or after it — for a final transform of the
-    body as written (the dev livereload script goes into the page a {!Status_pages} rendered). *)
+(** Looks at the answer before it is sent, whoever gives it, and may change it: in the order in which they are added. Of an answer that is made while it is
+    sent it gets the status and the headers, with an empty body.
+    @param last after all others *)
 val before_send : ?last:bool -> t -> (Http.response -> Http.response) -> t
 
-(** {1 Between a route and its handler} — for a paw of your own that answers a path. The routes do this themselves. *)
+(** {1 From paw to paw}
 
-(** [enter c handler] — this request is ours: whoever guards the endpoint ({!Endpoint.use_matched}) is asked first, and [handler] runs if they
-    do not answer.
-    {[
-      let version c = if Conn.path c = "/version" then Conn.enter c (fun c -> Conn.text c "1.4") else c
-    ]} *)
-val enter : t -> (t -> t) -> t
+    What one has found out, for those that come later, under a key that knows its type: {!Assigns}. *)
 
-(** [guard c paw] — [paw] is asked by {!enter}, once. An endpoint does this with its matched phase. *)
-val guard : t -> (t -> t) -> t
+val assign : t -> 'a Assigns.key -> 'a -> t
+val get : t -> 'a Assigns.key -> 'a option
 
-(** If somebody has answered without {!enter}, the guard is asked now, before the answer goes out: what was done is done, but what they do not
-    let through is not told. Nobody is asked about an answer that refuses, redirects or is one to [OPTIONS]. *)
-val check_answer : t -> t
+(** For what a paw before this one has surely assigned: raises [Invalid_argument] if it has not. *)
+val get_exn : t -> 'a Assigns.key -> 'a
 
-(** {1 Answerers} — set a response and short-circuit the rest of the pipeline. *)
-
-(** Answer with a full {!Http.response} (pre-set headers are preserved; the
-    answer's content-type wins). *)
-val respond : t -> Http.response -> t
-
-(** Answer a request whose handler raised or ran out of time. What the paws around the handler have set up stays, so the answer is
-    logged, counted and has their headers; what the handler had prepared for one of its own goes. [error] is for the access log,
-    as with {!set_error}; a refusal has none. The answer is not cached unless it says so. *)
-val fail : ?error:string -> t -> Http.response -> t
-
-(** Answer with a [text/plain] body. [status] defaults to the one of {!set_status}, else 200. *)
-val text : ?status:int -> ?headers:(string * string) list -> t -> string -> t
-
-(** Answer with a [text/html; charset=utf-8] body. [status] as with {!text}. *)
-val html : ?status:int -> ?headers:(string * string) list -> t -> string -> t
-
-(** Answer with an [application/json] body. [status] as with {!text}. *)
-val json : ?status:int -> ?headers:(string * string) list -> t -> string -> t
-
-(** Answer with a body of any other type. [status] as with {!text}. *)
-val send : ?status:int -> ?headers:(string * string) list -> content_type:string -> t -> string -> t
-
-(** Answer with a Location header + a 3xx status: by default the one of {!set_status}, if it is such a one, else 303 See
-    Other after a POST (or any unsafe method — post-redirect-get), 302 Found after a GET/HEAD. Letters that no address can
-    have are escaped; a name that may have a slash or a question mark in it goes through {!Http.percent_encode} first. *)
-val redirect : ?status:int -> t -> string -> t
-
-(** Stream a file from disk (content type defaults to the path's MIME type). [download:name] serves it
-    as an attachment (the browser saves it as [name] rather than rendering it). When there is no such file
-    it is a 404; so it is with a ["../"] in [path], and the log says why: a visitor's name must not lead out of the folder. *)
-val send_file : t -> ?content_type:string -> ?download:string -> path:string -> unit -> t
-
-(** Answer with in-memory bytes as a downloadable attachment — a generated CSV / PDF / export. The
-    [Content-Disposition] filename is sanitized (no header injection) with a unicode-safe [filename*];
-    [content_type] defaults to [filename]'s MIME type. *)
-val download : t -> ?content_type:string -> filename:string -> string -> t
-
-(** Stream a chunked (Transfer-Encoding: chunked) body: [produce emit] is run by the server,
-    calling [emit] per chunk, and waits there until the client takes it. When [produce] raises, the
-    connection is cut, so that the client sees that something is missing, and the log has the reason.
-    Use content-type ["text/event-stream"] for SSE. *)
-val send_chunked : t -> ?content_type:string -> ((string -> unit) -> unit) -> t
-
-(** The request becomes a websocket, and the function gets its channel. For one at a path of its own there is {!Websocket.make}, which
-    says what the others are for. *)
-val upgrade : t -> ?origins:string list -> ?protocols:string list -> ?max_message:int -> (Ws_channel.t -> unit) -> t
-
-(** Explicitly halt with no response (rare; the server turns this into a 404). *)
-val halt : t -> t
-
-(** {1 The request a render serves} *)
+(** {1 A page that is rendered} *)
 
 (** The connection for which a page is rendered at the moment, and [None] where none is: so whatever is deep in the page can look at a
     cookie, the session, or who has signed in. {!Paw.app} and {!Endpoint.form} see to it.
@@ -360,10 +234,80 @@ val halt : t -> t
     It is only to be looked at: the answer is what the page gives. *)
 val current : unit -> t option
 
-(** [with_current c f] runs [f] with [c] as {!current} (fiber-local; forked fibers inherit it). The
-    SSR mount does this for you; a custom renderer calls it the same way. *)
+(** For whoever renders in another way. The fibers that the function starts have it, too. *)
 val with_current : t -> (unit -> 'a) -> 'a
 
-(** A compact toplevel printer — method · path · response status, e.g. [<conn GET /users → 200>] — so a
-    connection reads at a glance in a REPL or [dune utop] instead of showing as [<abstr>]. *)
+(** {1 For a paw that answers paths of its own}
+
+    Routes do this themselves. *)
+
+(** This request is ours: whoever guards the endpoint ({!Endpoint.use_matched}) is asked first, and the function runs if they do not answer.
+    {[
+      let version c = if Conn.path c = "/version" then Conn.enter c (fun c -> Conn.text c "1.4") else c
+    ]} *)
+val enter : t -> (t -> t) -> t
+
+val set_route : t -> string -> unit
+val set_path_params : t -> (string * string) list -> t
+
+(** {1 For a paw that corrects the request} *)
+
+val override_method : t -> Http.meth -> t
+val override_remote_ip : t -> string -> t
+val override_scheme : t -> string -> t
+
+(** {1 For the log} *)
+
+(** When the request was there, in seconds since 1970. All who tell how long something took go by this. *)
+val started_at : t -> float
+
+(** How long ago that is, in microseconds. *)
+val elapsed_us : t -> int
+
+(** What went wrong, for the line of this request. *)
+val set_error : t -> string -> t
+
+val error : t -> string option
+
+(** Calls the function when the answer was sent, with all that is known then. {!Logger} is made of it. The last one that is set is called. *)
+val request_access_log : t -> (Access.t -> unit) -> t
+
+val access_sink : t -> (Access.t -> unit) option
+
+(** {1 For the server} *)
+
+(** @param body to read it from, for a route that takes it as it comes: that of the request is empty then *)
+val make : ?body:Body.source -> Http.request -> t
+
+val answered : t -> bool
+
+(** The answer, if it is one that is in memory. *)
+val resp : t -> Http.response option
+
+(** Its status and headers, and an empty body. *)
+val resp_skeleton : t -> Http.response
+
+val resp_headers : t -> Headers.t
+
+(** A file with its content type, or a content type with the function that makes the rest. *)
+type stream = File of string * string | Chunked of string * ((string -> unit) -> unit)
+
+val stream : t -> stream option
+
+(** What {!upgrade} was given. *)
+type websocket = { setup : Ws_channel.t -> unit; origins : Origin.rule list option; protocols : string list; max_message : int }
+
+val websocket : t -> websocket option
+
+(** The answer after all of {!before_send}. *)
+val apply_before_send : t -> Http.response -> Http.response
+
+(** This paw is asked by {!enter}, once. *)
+val guard : t -> (t -> t) -> t
+
+(** If somebody has answered without {!enter}, the guard is asked now, before the answer goes out: what was done is done, but what they do not
+    let through is not told. Nobody is asked about an answer that refuses, redirects or is one to [OPTIONS]. *)
+val check_answer : t -> t
+
+(** [<conn GET /users → 200>], for a toplevel. *)
 val pp : Format.formatter -> t -> unit [@@ocaml.toplevel_printer]

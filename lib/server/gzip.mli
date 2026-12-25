@@ -12,7 +12,7 @@ val deflate : string -> string
 val smallest : string -> string
 
 (** Back again, for either of the two. Raises [Failure] for something else.
-    @param at_most raises {!Flate.Too_large} for more than that *)
+    @param at_most raises [Flate.Too_large] for more than that *)
 val gunzip : ?at_most:int -> string -> string
 
 (** {1 While it is made} *)

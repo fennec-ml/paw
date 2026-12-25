@@ -13,11 +13,12 @@
     it puts [Eio.Time.with_timeout] around it.
 
     Whatever goes wrong is a [Failure] with a sentence that names the server, for a log or for whoever runs it:
-    {v
+
+{v
 print.example.com:9100 cannot be reached: nobody listens there
 print.example.com:9100 has sent nothing for 30 s
 example.com:443 has a certificate that is not accepted: …
-    v} *)
+v} *)
 
 (** A server that has answered. *)
 type t
@@ -42,7 +43,7 @@ val secure : ?authenticator:X509.Authenticator.t -> t -> t
 
 (** [place "example.com:8080" ~usual:80] is the host and the port of a setting or a URL, [("example.com", 8080)]; without a port it is
     the usual one. An address of IPv6 stands in brackets there: [[2001:db8::1]:8080].
-    @raise Failure for anything else, with a sentence that says what is wrong with it *)
+    Raises [Failure] for anything else, with a sentence that says what is wrong with it. *)
 val place : string -> usual:int -> string * int
 
 (** [fail server "does not take the mail: %s" why] raises the [Failure] of a server that keeps to the connection but not to what was

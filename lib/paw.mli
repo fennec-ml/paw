@@ -178,8 +178,9 @@ val sse : (push:(?event:string -> ?id:string -> ?retry:int -> string -> unit) ->
 
 val respond : Http.response -> t
 
-(** The three of these answer nothing: they are kept for the answer that follows. *)
+(** These are for the answer that follows. *)
 
+(** Alone it is an answer without a body. *)
 val set_status : int -> t
 val set_header : string -> string -> t
 
@@ -260,6 +261,7 @@ module Session = Session
 module Secret = Secret
 module Token = Token
 module Same_origin = Same_origin
+module Origin = Origin
 module Csrf = Csrf
 module Basic_auth = Basic_auth
 module Bearer_auth = Bearer_auth

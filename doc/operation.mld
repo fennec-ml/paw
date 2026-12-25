@@ -1,0 +1,95 @@
+{0 Operation}
+
+What to know before a server is there for everybody.
+
+{1 Development and production}
+
+A program that lies where dune has built it is in development, as is one that runs tests. It listens for this machine alone, at port 4000, on one core, and needs no secret. Everywhere else
+it is in production. [PAW_ENV=production] or [PAW_ENV=development] says it outright, and a server that others see should have it.
+
+{1 Settings}
+
+All of them come from the environment, so that a program has none of them in it:
+
+{t
+| variable | | without it |
+|---|---|---|
+| [PAW_ENV] | [production] or [development] | see above |
+| [PAW_SECRET] | What cookies and tokens are signed with, 16 bytes or more: [openssl rand -hex 32]. | an error in production, if something needs it |
+| [PAW_SECRET_BEFORE] | What it was before, so that changing it signs out nobody. | |
+| [PAW_PORT] | The port. | [PORT], or else 80, 443 with certificates, 4000 in development |
+| [PAW_HOST] | An address of the machine, or a file: [unix:/run/app.sock]. | every address, or only this machine in development |
+| [PAW_HTTP_PORT] | Beside HTTPS, the port that sends visitors on to it. | 80 |
+| [PAW_PARALLELISM] | How many cores. | all, or one in development |
+| [PAW_PROXY_PROTOCOL] | [on] if the proxy says who a connection is for with the PROXY protocol. | [off] |
+| [PAW_URL], [PAW_URL_ADMIN] | The address of the app, or of the endpoint [admin], for whole links: {!Paw.Url}. | what the server knows |
+| [PAW_ACME] | [on] orders certificates in development, too, and [off] never does. | only in production |
+| [PAW_ACME_DIR] | The folder for certificates. | [paw/acme] in [~/.local/state] |
+| [PAW_ACME_EMAIL], [PAW_ACME_STAGING] | Whom the authority may write to, and [on] for its server for trying out. | |
+| [PAW_DEV_TLS] | [on] makes a certificate for localhost, to see in development what only happens with HTTPS. | [off] |
+| [NO_COLOR] | No colours in the log. | |
+}
+
+A value that nobody can understand ends the program with a sentence that says which one it is.
+
+{1 Behind a proxy}
+
+Then every client seems to be the proxy, and comes with plain HTTP. {!Paw.Trusted_proxy} believes what a proxy in the same network says of them, and has to be the first paw:
+
+{[
+  let app =
+    Paw.endpoint ()
+    |> Paw.use (Paw.Trusted_proxy.make ())
+    |> Paw.use (Paw.Rate_limit.make ())
+    |> Paw.get "/" (fun c -> Paw.text (Option.value (Paw.Conn.remote_ip c) ~default:"nobody") c)
+]}
+
+The proxy has to pass on the host. For nginx that is:
+
+{v
+location / {
+  proxy_pass http://127.0.0.1:8080;
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection $http_connection;
+}
+v}
+
+{1 Without a proxy}
+
+{!Paw.Acme} orders certificates, and port 80 sends everybody on to HTTPS. The names have to lead to the machine, both ports have to be open, and the folder for
+certificates has to stay when the program is replaced. To use the ports 80 and 443 without being root, a program needs the right to it, as in this unit of systemd:
+
+{v
+[Service]
+ExecStart=/srv/shop/shop.exe
+Environment=PAW_ENV=production PAW_ACME_DIR=/var/lib/shop/acme
+EnvironmentFile=/etc/shop/secret
+DynamicUser=yes
+StateDirectory=shop
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+LimitNOFILE=65536
+Restart=always
+v}
+
+If systemd opens the socket itself, with a [.socket] unit, the program takes that one, and nobody is refused while it is replaced.
+
+{1 The end}
+
+On SIGTERM or SIGINT nobody new is let in, requests that have begun have ten seconds ([~grace] of {!Paw.Server.run}), and then the rest is closed, websockets among it. Docker and systemd wait
+longer than that. In a container the program has to be the one that gets the signal: [CMD ["/app/shop.exe"]], and not through a shell.
+
+{1 What to watch}
+
+- {!Paw.Health} answers at [/healthz], for whoever asks whether the server is there.
+- {!Paw.Metrics.val-prometheus} counts requests and their times by route, and has the size of the heap.
+- {!Paw.Logger} writes JSON to stdout in production, one line for each request. What goes wrong besides is on stderr, in lines that begin with [paw:].
+
+{1 Limits}
+
+A connection is an open file. A server asks for as many as the system allows, and serves 10,000 connections at a time ([~max_conns]); whoever comes then waits. A body has at
+most 8 MB, unless {!Paw.max_body} or a route says something else. {!Paw.Server} says how long a client is waited for. An answer that takes long is not cut off by itself: [~request_timeout] does that, and
+[Eio.Time.with_timeout] in the handler for one route.

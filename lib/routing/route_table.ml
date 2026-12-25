@@ -1,81 +1,104 @@
-(* The compiled within-endpoint route dispatcher. An endpoint's declared routes are compiled ONCE (at
-   serve, see {!Endpoint.handler}) into this table; the per-request hot path is then:
+(* The routes of an endpoint, made into tables once, when the server starts.
 
-     - a single O(1) hash lookup keyed on the request path STRING itself — zero allocation, and
-       independent of how many routes the endpoint has, then
-     - only when there are parameterised routes AND the static lookup didn't answer, an ordered
-       match of names over the (few) [:param]/[*splat] routes.
+   A path without holes is looked up as it is. The others are in a tree with one step for each name in a path, where a name that is said stands
+   beside a hole that takes any. So a request goes only where its own names lead, however many routes there are. *)
 
-   So a static-only endpoint dispatches in O(1) with no allocation on the routing step. Every helper
-   is top-level (no per-request closures). The table DECLINES (returns the conn untouched) when no
-   route matches, so the endpoint falls through to the next paw / endpoint exactly as before.
+type 'a route = { order : int; meth : Http.meth; declared : string; pattern : Paw_pattern.t; value : 'a }
 
-   Precedence: a static (exact) route beats a parameterised one for the same path — most-specific
-   wins, as every mainstream router does — and among parameterised routes, declaration order. A
-   duplicate (method, exact path) keeps the first declared (the old first-match-wins behaviour);
-   {!conflicts} surfaces such duplicates for fail-at-boot. *)
-
-module H = Http
-
-type handler = Conn.t -> Conn.t
-
-(* a route as DECLARED by a verb: its method, its literal pattern, and the userland handler (which may
-   read captured path params off the conn) *)
-type route = { meth : H.meth; path : string; handler : handler }
-
-type t = {
-  static : (string, (H.meth * handler) list) Hashtbl.t; (* exact path -> handlers by method, decl order *)
-  dynamic : (H.meth * Paw_pattern.t * string * handler) list; (* in the order of declaration *)
+type 'a node = {
+  names : (string, 'a node) Hashtbl.t;
+  mutable any : 'a node option;
+  mutable ends : 'a route list;  (* the routes that end here, in the order of declaration *)
+  mutable rests : 'a route list;  (* those that take whatever follows *)
 }
 
-(* compile a run of declared routes into the table. A duplicate (method, exact path) keeps the FIRST
-   declared (matching the old scan); use {!conflicts} to reject the ambiguity at boot instead. *)
-let build (routes : route list) : t =
-  let static = Hashtbl.create (max 1 (List.length routes)) in
-  let dynamic = ref [] in
-  List.iter
-    (fun r ->
-      let pattern = Paw_pattern.of_string r.path in
+type 'a t = { fixed : (string, 'a route list) Hashtbl.t; tree : 'a node; has_tree : bool }
+
+let node () = { names = Hashtbl.create 1; any = None; ends = []; rests = [] }
+
+let rec plant at route = function
+  | [] -> at.ends <- at.ends @ [ route ]
+  | Paw_pattern.Rest _ :: _ -> at.rests <- at.rests @ [ route ]
+  | One _ :: steps ->
+    let next = match at.any with Some next -> next | None -> node () in
+    at.any <- Some next;
+    plant next route steps
+  | Name name :: steps ->
+    let next = match Hashtbl.find_opt at.names name with Some next -> next | None -> node () in
+    Hashtbl.replace at.names name next;
+    plant next route steps
+
+let build routes =
+  let fixed = Hashtbl.create 16 and tree = node () and has_tree = ref false in
+  List.iteri
+    (fun order (meth, declared, value) ->
+      let pattern = Paw_pattern.of_string declared in
       match Paw_pattern.path pattern with
-      | None -> dynamic := (r.meth, pattern, r.path, r.handler) :: !dynamic
       | Some path ->
-        let cur = match Hashtbl.find_opt static path with Some l -> l | None -> [] in
-        if not (List.exists (fun (m, _) -> m = r.meth) cur) then Hashtbl.replace static path (cur @ [ (r.meth, r.handler) ]))
+        let route = { order; meth; declared = path; pattern; value } in
+        Hashtbl.replace fixed path (Option.value (Hashtbl.find_opt fixed path) ~default:[] @ [ route ])
+      | None ->
+        has_tree := true;
+        plant tree { order; meth; declared; pattern; value } (Paw_pattern.steps pattern))
     routes;
-  { static; dynamic = List.rev !dynamic }
+  { fixed; tree; has_tree = !has_tree }
 
-(* duplicate (method, exact path) declarations — for fail-at-boot validation; [] if the run is clean *)
-let conflicts (routes : route list) : string list =
+let rec first meth = function [] -> None | route :: others -> if Route_match.meth_matches route.meth meth then Some route else first meth others
+
+(* the one that was declared first, of all that a path leads to *)
+let earlier found other =
+  match (found, other) with Some one, Some two -> if two.order < one.order then other else found | None, _ -> other | _, None -> found
+
+let rec along node meth names found =
+  let found = if node.rests = [] then found else earlier found (first meth node.rests) in
+  match names with
+  | [] -> earlier found (first meth node.ends)
+  | name :: names ->
+    let found = match Hashtbl.find_opt node.names name with Some next -> along next meth names found | None -> found in
+    (match node.any with Some next -> along next meth names found | None -> found)
+
+let at t meth path = match Hashtbl.find_opt t.fixed path with None -> None | Some routes -> first meth routes
+
+let find t meth path =
+  match at t meth path with
+  | Some _ as found -> found
+  | None -> if t.has_tree then along t.tree meth (Paw_path.split path) None else None
+
+let value route = route.value
+
+let dispatch t conn =
+  let meth = Conn.meth conn and path = Conn.path conn in
+  match at t meth path with
+  | Some route ->
+    Conn.set_route conn route.declared;
+    Conn.enter conn route.value
+  | None when not t.has_tree -> conn
+  | None -> (
+    let names = Paw_path.split path in
+    match along t.tree meth names None with
+    | None -> conn
+    | Some route ->
+      Conn.set_route conn route.declared;
+      let conn = Conn.set_path_params conn (Option.value (Paw_pattern.read route.pattern names) ~default:[]) in
+      Conn.enter conn route.value)
+
+let methods t path =
+  let rec all node names =
+    let below names = Option.fold ~none:[] ~some:(fun next -> all next names) in
+    node.rests @ match names with [] -> node.ends | name :: names -> below names (Hashtbl.find_opt node.names name) @ below names node.any
+  in
+  let routes = Option.value (Hashtbl.find_opt t.fixed path) ~default:[] @ if t.has_tree then all t.tree (Paw_path.split path) else [] in
+  List.sort_uniq compare (List.map (fun route -> route.meth) routes)
+
+let conflicts routes =
   let seen = Hashtbl.create 16 in
+  (* how a hole is called makes no difference to what it takes *)
+  let same = function Paw_pattern.Name name -> Paw_pattern.Name name | One _ -> One "" | Rest _ -> Rest "" in
   List.filter_map
-    (fun r ->
-      match Paw_pattern.(path (of_string r.path)) with
-      | None -> None
-      | Some path when Hashtbl.mem seen (r.meth, path) -> Some (Printf.sprintf "route %s %s is declared more than once" (H.string_of_meth r.meth) path)
-      | Some path -> Hashtbl.replace seen (r.meth, path) (); None)
+    (fun (meth, declared) ->
+      let key = (meth, List.map same (Paw_pattern.steps (Paw_pattern.of_string declared))) in
+      match Hashtbl.find_opt seen key with
+      | None -> Hashtbl.replace seen key declared; None
+      | Some first when first = declared -> Some (Printf.sprintf "route %s %s is declared more than once" (Http.string_of_meth meth) declared)
+      | Some first -> Some (Printf.sprintf "route %s %s takes the same paths as %s, which comes first" (Http.string_of_meth meth) declared first))
     routes
-
-(* run the handler whose method satisfies [m] among a path's routes; decline (return the conn) if none
-   does. Top-level + option-free, for the static fast path. *)
-let rec run_meth m conn = function [] -> conn | (rm, h) :: rest -> if Route_match.meth_matches rm m then begin Conn.set_route conn (Conn.path conn); Conn.enter conn h end else run_meth m conn rest
-
-(* like {!run_meth} but reports "no method matched" so the caller can fall through to dynamic routes *)
-let rec find_meth m = function [] -> None | (rm, h) :: rest -> if Route_match.meth_matches rm m then Some h else find_meth m rest
-
-(* the first parameterised route matching the method and the path's names; declines (returns conn) if none *)
-let rec match_dynamic m names conn = function
-  | [] -> conn
-  | (rm, pattern, route, h) :: rest ->
-    if Route_match.meth_matches rm m then (match Paw_pattern.read pattern names with Some ps -> Conn.set_route conn route; Conn.enter (Conn.set_path_params conn ps) h | None -> match_dynamic m names conn rest)
-    else match_dynamic m names conn rest
-
-(* the dispatch paw — built once, run per request *)
-let dispatch (t : t) : handler =
-  if t.dynamic = [] then
-    (* the common case: no parameterised routes — pure O(1) static dispatch, option-free on a hit *)
-    fun conn -> ( match Hashtbl.find_opt t.static (Conn.path conn) with Some hs -> run_meth (Conn.meth conn) conn hs | None -> conn)
-  else fun conn ->
-    let p = Conn.path conn and m = Conn.meth conn in
-    match Hashtbl.find_opt t.static p with
-    | Some hs -> ( match find_meth m hs with Some h -> Conn.set_route conn p; Conn.enter conn h | None -> match_dynamic m (Paw_path.split p) conn t.dynamic)
-    | None -> match_dynamic m (Paw_path.split p) conn t.dynamic

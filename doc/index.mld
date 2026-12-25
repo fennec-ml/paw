@@ -1,0 +1,79 @@
+{0 paw}
+
+A web server and all that belongs to it. The {{:https://github.com/fennec-ml/paw} README} shows what it looks like, and {!Paw} has all of it: the functions that nearly
+every app needs stand there themselves, and each module behind it is one thing.
+
+{1 Where to begin}
+
+- {!Paw}: an endpoint, its routes, what a request says, and the answer.
+- {!Paw.Conn}: more of what a request says, and answers that are made while they are sent.
+- {!Paw.Session}, {!Paw.Same_origin} and {!Paw.Rate_limit}: for an app that people sign in to.
+- {!Paw.Client}: to ask other servers.
+- {{!page-operation} Operation}: settings, proxies, certificates, and what to know before it is there for everybody.
+
+{1 An answer}
+
+A handler gets the connection and gives it back with an answer. All that answers takes the connection last:
+
+{[
+  let show c =
+    match int_of_string_opt (Paw.segment c "id") with
+    | None -> c |> Paw.text ~status:404 "There is no such page."
+    | Some id -> c |> Paw.set_header "Cache-Control" "max-age=60" |> Paw.html (Printf.sprintf "<h1>Number %d</h1>" id)
+]}
+
+What somebody else has written goes through {!Paw.Http.escape_html} before it stands in a page, and through {!Paw.Http.escape_json} in JSON, unless a library makes them.
+What a handler raises is a 500 for the client, and a line with its place in the log.
+
+{1 A guard}
+
+A paw that only answers whom it does not let pass:
+
+{[
+  let is_admin c = Paw.Session.get c "role" = Some "admin"
+  let only_admins c = if is_admin c then c else Paw.text ~status:403 "This is not for you." c
+
+  let app =
+    Paw.endpoint ()
+    |> Paw.use (Paw.Session.make ())
+    |> Paw.use_matched (Paw.under [ "/admin" ] only_admins)
+    |> Paw.get "/admin/users" show
+]}
+
+{!Paw.use} asks it for every request, and {!Paw.use_matched} when there is something at the path. The order in which an app is put together makes no difference between the two:
+first all of {!Paw.use}, then the route is looked for, then all of {!Paw.use_matched}, and then its handler.
+
+What a guard finds out it can give to the handler, with its type:
+
+{[
+  let user : string Paw.Assigns.key = Paw.Assigns.key "user"
+
+  let signed_in c =
+    match Paw.Session.get c "user" with
+    | None -> Paw.redirect "/login" c
+    | Some name -> Paw.Conn.assign c user name
+
+  let greet c = Paw.text ("Hello " ^ Option.get (Paw.Conn.get c user)) c
+]}
+
+{1 All cores}
+
+Each request is a fiber of Eio, on whichever core is free. So a handler that waits, for a database or another server, holds up nobody. Two things follow:
+
+- What handlers share needs an [Atomic] or a [Mutex].
+- What takes long and does not wait, such as making a large picture, holds up the others on the same core. [Eio.Executor_pool] is for that.
+
+In development there is one core, so mistakes of the first kind show only in production, or with [PAW_PARALLELISM=4].
+
+{!Paw.env} has the network, the files and the clock of Eio for a handler.
+
+{1 A test}
+
+An app is a function, and a test calls it:
+
+{[
+  let ask path = Paw.run (Paw.Endpoint.handler app) (Paw.Http.make_request ~meth:GET ~path ())
+  let () = assert ((ask "/admin/users").status = 403)
+]}
+
+This is all of the app but the network: compression, the limits of clients and TLS belong to {!Paw.Server}.

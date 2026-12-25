@@ -1,19 +1,29 @@
-(** All routes of an endpoint, made into tables once, when the server starts. How many there are makes no difference to a request: a path
-    without parameters is looked up, and only then those with parameters are tried in their order.
+(** The routes of an endpoint, made into tables once, when the server starts, so that how many there are makes no difference to a request.
+
+    A path without holes comes before one with them, and among those the one that was declared first. A route for GET answers HEAD, too.
 
     {[
-      let table = Route_table.build [ { meth = GET; path = "/users/:id"; handler = (fun c -> Conn.text c (Conn.segment c "id")) } ]
+      let table = Route_table.build [ (GET, "/users/:id", fun c -> Conn.text c (Conn.segment c "id")) ]
       let answered = Route_table.dispatch table (Conn.make (Http.make_request ~meth:GET ~path:"/users/5" ()))
     ]} *)
 
-type route = { meth : Http.meth; path : string; handler : Conn.t -> Conn.t }
-type t
+(** Routes, each with something of its own: its handler, for example. *)
+type 'a t
 
-(** Of two for the same method and path the first one counts. *)
-val build : route list -> t
-
-(** Says which there are twice, one sentence for each. *)
-val conflicts : route list -> string list
+val build : (Http.meth * string * 'a) list -> 'a t
 
 (** Answers with the route that fits, or leaves the connection as it is. *)
-val dispatch : t -> Conn.t -> Conn.t
+val dispatch : (Conn.t -> Conn.t) t -> Conn.t -> Conn.t
+
+type 'a route
+
+(** The route for a plain path ({!Http.request}). *)
+val find : 'a t -> Http.meth -> string -> 'a route option
+
+val value : 'a route -> 'a
+
+(** For which methods a path is there. *)
+val methods : 'a t -> string -> Http.meth list
+
+(** The routes that can never be reached, since one before them takes the same paths, one sentence for each. *)
+val conflicts : (Http.meth * string) list -> string list

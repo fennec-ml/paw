@@ -28,8 +28,7 @@
 (** As [Eio_main.run], for a program with a server: it asks the system for enough open files, which has to come before the event loop begins. *)
 val main : (Eio_unix.Stdenv.base -> 'a) -> 'a
 
-(** Serves these endpoints until SIGINT or SIGTERM comes. Then nobody new is let in, what has been asked is answered, and the rest is closed, see
-    {!Drain}: a browser comes back to the next server.
+(** Serves these endpoints until SIGINT or SIGTERM comes. Then nobody new is let in, what has been asked is answered, and the rest is closed: a browser comes back to the next server.
 
     In production there is one port for all, at every address of the machine, and as many domains as it has cores. In development there is
     one domain, and each endpoint has a port of its own beside the common one, for this machine only. {!Listener} says how [PAW_HOST] and
