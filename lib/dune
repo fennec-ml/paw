@@ -10,7 +10,7 @@
  (modes byte native)
  (foreign_stubs
   (language c)
-  (names http_parse_stubs open_files_stubs))
+  (names dial_stubs http_parse_stubs open_files_stubs))
  (libraries
   paw.path
   unix

@@ -1,4 +1,4 @@
-(** One live websocket on the server's side, from the handshake to its end: it hands the messages of the client to the app and
+(** One live websocket, from the handshake to its end: it hands the messages of the client to the app and
     sends what the app has for the client.
 
     Sending never waits, so one client that reads slowly or not at all holds nobody up. It is closed with 1013 (Try Again Later)
@@ -17,6 +17,7 @@
     {!Peer.Gone} when the other side is gone, or does not take the last that it is told.
     @param came how many bytes have come from the client so far: a sign that it is there, also in the middle of a long message
     @param ping_every how often the client is asked whether it is there, in seconds (30)
+    @param mask makes four bytes that nobody can guess for each frame, on the side of a client: {!Client.websocket}
     @param protocol what was agreed on, for {!Ws_channel.t}
     @param max_message the largest that is taken; a larger one closes the websocket (1009)
     @param compressed what was agreed on (permessage-deflate): nothing, or that each message is compressed by itself, or that they
@@ -27,6 +28,7 @@ val serve :
   clock:_ Eio.Time.clock ->
   came:(unit -> int) ->
   ?ping_every:float ->
+  ?mask:(unit -> string) ->
   ?protocol:string ->
   ?max_message:int ->
   compressed:[ `No | `Each | `Together ] ->

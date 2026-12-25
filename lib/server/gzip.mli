@@ -27,3 +27,6 @@ val piece : stream -> string -> string
 
 (** What ends it. *)
 val ending : stream -> string
+
+(** What is in this, gzip or zlib, unpacked as it is read. [broken] is told why it cannot be, and raises. *)
+val unpacked : broken:(string -> unit) -> Body.source -> Body.source

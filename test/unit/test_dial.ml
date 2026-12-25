@@ -10,7 +10,7 @@ let beside_ test =
   test ~sleep ~now (fun addresses use ->
       Eio_mock.Net.on_getaddrinfo net [ `Return (List.map (fun _ -> `Tcp (Eio.Net.Ipaddr.V4.loopback, 80)) addresses) ];
       Eio_mock.Net.on_connect net addresses;
-      open_ ~sleep ~net ~patience:30. ~host:"shop.test" ~port:80 use)
+      connect_ ~sleep ~net ~patience:30. ~host:"shop.test" ~port:80 use)
 
 let%test_unit "one that says nothing is given up, and not one that takes hours" =
   beside_ @@ fun ~sleep ~now dial ->
@@ -53,7 +53,7 @@ let%test_unit "where a user says, only the internet is called" =
   let call addresses =
     Eio_mock.Net.on_getaddrinfo net [ `Return addresses ];
     Eio_mock.Net.on_connect net [ `Return (Eio_mock.Flow.make "server") ];
-    match open_ ~sleep ~net ~patience:30. ~public:true ~host:"hook.test" ~port:80 address with address -> address | exception Failure why -> why
+    match connect_ ~sleep ~net ~patience:30. ~public:true ~host:"hook.test" ~port:80 address with address -> address | exception Failure why -> why
   in
   Hunt_unit.check_eq "a name that leads to this machine" ~expected:"hook.test is in a private network, and only the internet is called here" ~got:(call [ ours ]);
   Hunt_unit.check_eq "one that leads to both" ~expected:"8.8.8.8" ~got:(call [ ours; theirs ])

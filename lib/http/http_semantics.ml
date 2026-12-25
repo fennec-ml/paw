@@ -86,9 +86,6 @@ let if_modified_since_satisfied ~mtime (headers : (string * string) list) : bool
 
 type range = { first : int; last : int } (* inclusive, resolved against length *)
 
-(* digits and nothing else: OCaml would read "0x10" and "1_000", too *)
-let number s = if s <> "" && String.for_all (function '0' .. '9' -> true | _ -> false) s then int_of_string_opt s else None
-
 (* Parse "bytes=START-END" / "bytes=START-" / "bytes=-SUFFIX" against [len].
    Returns None for: non-bytes units, multiple ranges (we serve the whole body),
    or unsatisfiable ranges (caller should 416). Returns Some range otherwise. *)
@@ -112,19 +109,19 @@ let parse_range ~len (headers : (string * string) list) : [ `None | `Range of ra
           | "", "" -> `None
           | "", suffix -> (
             (* last N bytes *)
-            match number suffix with
+            match Headers.number suffix with
             | Some n when n > 0 && len > 0 ->
               let first = Stdlib.max 0 (len - n) in
               `Range { first; last = len - 1 }
             | Some _ -> `Unsatisfiable
             | None -> `None)
           | start, "" -> (
-            match number start with
+            match Headers.number start with
             | Some s when s < len -> `Range { first = s; last = len - 1 }
             | Some _ -> `Unsatisfiable
             | None -> `None)
           | start, stop -> (
-            match (number start, number stop) with
+            match (Headers.number start, Headers.number stop) with
             | Some s, Some e when s <= e && s < len ->
               `Range { first = s; last = Stdlib.min e (len - 1) }
             | Some s, Some e when s <= e -> `Unsatisfiable

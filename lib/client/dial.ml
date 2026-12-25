@@ -30,30 +30,33 @@ module Watched = struct
   type t = {
     socket : flow;
     name : string;
-    patience : float;
+    mutable patience : float;
+    mutable silence : float; (* so long it may say nothing *)
     sleep : float -> unit;
     mutable steps : int;
+    mutable came : int; (* bytes *)
     mutable writes : bool;
     mutable lost : exn option; (* what the connection ended with *)
     mutable look : Cstruct.t -> unit; (* at what comes next *)
   }
 
   (* While something is sent, nothing has to come, and the other way round: so a step of either is one of both. *)
-  let in_time t go_on =
+  let in_time t patience go_on =
     let rec look () =
       let before = t.steps in
-      t.sleep t.patience;
-      if t.steps = before then say t.name "has %s nothing for %g s" (if t.writes then "taken" else "sent") t.patience;
+      t.sleep patience;
+      if t.steps = before then say t.name "has %s nothing for %g s" (if t.writes then "taken" else "sent") patience;
       look ()
     in
-    match Eio.Fiber.first go_on look with
+    match if patience = infinity then go_on () else Eio.Fiber.first go_on look with
     | result -> t.steps <- t.steps + 1; result
     | exception ((End_of_file | Eio.Io _) as e) -> t.lost <- Some e; raise e
 
   let read_methods = []
 
   let single_read t into =
-    let many = in_time t (fun () -> Eio.Flow.single_read t.socket into) in
+    let many = in_time t t.silence (fun () -> Eio.Flow.single_read t.socket into) in
+    t.came <- t.came + many;
     let look = t.look in
     t.look <- ignore;
     look (Cstruct.sub into 0 many);
@@ -61,7 +64,7 @@ module Watched = struct
 
   let single_write t what =
     t.writes <- true;
-    Fun.protect ~finally:(fun () -> t.writes <- false) (fun () -> in_time t (fun () -> Eio.Flow.single_write t.socket what))
+    Fun.protect ~finally:(fun () -> t.writes <- false) (fun () -> in_time t t.patience (fun () -> Eio.Flow.single_write t.socket what))
 
   let copy t ~src = Eio.Flow.Pi.simple_copy ~single_write t ~src
   let shutdown t what = Eio.Flow.shutdown t.socket what
@@ -89,9 +92,11 @@ let rec first_of ~sleep ~sw net = function
         Eio.Fiber.first (fun () -> sleep 0.25) (fun () -> Eio.Promise.await failed);
         try first_of ~sleep ~sw net others with Eio.Io _ as e -> Eio.Promise.await failed; raise e)
 
-let open_ ~sleep ~net ~patience ?(public = false) ~host ~port use =
-  let name = Printf.sprintf (if String.contains host ':' then "[%s]:%d" else "%s:%d") host port in
-  Eio.Switch.run @@ fun sw ->
+let name ~host ~port = Printf.sprintf (if String.contains host ':' then "[%s]:%d" else "%s:%d") host port
+let failed ~host ~port fmt = say (name ~host ~port) fmt
+
+let on ~sw ?(sleep = Eio_unix.sleep) ~net ?(patience = 30.) ?(public = false) ~host ~port () =
+  let name = name ~host ~port in
   let address, socket =
     match Eio.Net.getaddrinfo_stream ~service:(string_of_int port) net host with
     | [] | (exception Eio.Io _) -> say host "has no address: there is no server of this name, or nobody here who can be asked for it"
@@ -105,8 +110,11 @@ let open_ ~sleep ~net ~patience ?(public = false) ~host ~port use =
       | None -> say name "does not answer"
       | exception (Eio.Io _ as e) -> say name "cannot be reached: %s" (because e))
   in
-  let connection = { Watched.socket; name; patience; sleep; steps = 0; writes = false; lost = None; look = ignore } in
-  match use { host; name; address; connection; flow = Eio.Resource.T (connection, watched) } with
+  let connection = { Watched.socket; name; patience; silence = patience; sleep; steps = 0; came = 0; writes = false; lost = None; look = ignore } in
+  { host; name; address; connection; flow = Eio.Resource.T (connection, watched) }
+
+let explained { connection; name; _ } use =
+  match use () with
   | result -> result
   | exception (End_of_file | Eio.Io (Eio.Net.E (Connection_reset _), _)) when connection.lost <> None -> say name "has ended the connection"
   | exception (Eio.Io _ as e) when connection.lost <> None -> say name "cannot be reached any more: %s" (because e)
@@ -115,7 +123,23 @@ let open_ ~sleep ~net ~patience ?(public = false) ~host ~port use =
   | exception Tls_eio.Tls_failure why -> say name "speaks no TLS that is understood here: %s" (Tls.Engine.string_of_failure why)
   | exception Tls_eio.Tls_alert why -> say name "does not go on with TLS: %s" (Tls.Packet.alert_type_to_string why)
 
-let connect ~net ?(patience = 30.) ?public ~host ~port use = open_ ~sleep:Eio_unix.sleep ~net ~patience ?public ~host ~port use
+let connect_ ?sleep ~net ?patience ?public ~host ~port use =
+  Eio.Switch.run @@ fun sw ->
+  let t = on ~sw ?sleep ~net ?patience ?public ~host ~port () in
+  explained t (fun () -> use t)
+
+let connect ~net ?patience ?public ~host ~port use = connect_ ~net ?patience ?public ~host ~port use
+let wait_for t patience = t.connection.patience <- patience; t.connection.silence <- patience
+let may_be_silent t = t.connection.silence <- infinity
+let came t = t.connection.came
+let is_lost t = t.connection.lost <> None
+
+external socket_is_quiet : Unix.file_descr -> bool = "paw_socket_is_quiet" [@@noalloc]
+
+let is_quiet t =
+  match Eio_unix.Resource.fd_opt t.connection.socket with
+  | Some fd -> Eio_unix.Fd.use fd socket_is_quiet ~if_closed:(fun () -> false)
+  | None -> true
 
 (* Read once: that takes 30 ms, and another program on macOS. *)
 let trusted =

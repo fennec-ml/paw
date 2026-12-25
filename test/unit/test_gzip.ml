@@ -29,3 +29,19 @@ let%test "pieces are one gzip, and each is there at once" =
   let last = ending stream in
   let reader = Flate.stream (Zlib.create_inflate ~window_bits:31 ()) in
   Flate.run reader first No_flush = "hello " && gunzip (first ^ second ^ last) = "hello world"
+
+let%prop "what comes in pieces is unpacked in pieces" = fun (texts : string list) (from : int) (into : int) ->
+  let from = 1 + (abs from mod 50) and into = 1 + (abs into mod 50) in
+  let packed = String.concat "" (List.map gzip texts) and at = ref 0 in
+  let source =
+    Body.from (fun room ->
+        let n = min (min from (Cstruct.length room)) (String.length packed - !at) in
+        if n = 0 then raise End_of_file;
+        Cstruct.blit_from_string packed !at room 0 n;
+        at := !at + n;
+        n)
+  in
+  let unpacked = unpacked ~broken:failwith source and got = Buffer.create 100 and piece = Cstruct.create into in
+  let rec go () = match Eio.Flow.single_read unpacked piece with n -> Buffer.add_string got (Cstruct.to_string piece ~len:n); go () | exception End_of_file -> () in
+  go ();
+  Buffer.contents got = String.concat "" texts

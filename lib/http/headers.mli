@@ -39,3 +39,6 @@ val add : t -> string -> string -> t
     letters, and those of the header may be either.
     {[ let () = assert (Headers.has_token [ ("Connection", "keep-alive, Upgrade") ] "connection" "upgrade") ]} *)
 val has_token : t -> string -> string -> bool
+
+(** The number that a value of digits is, as that of [Content-Length]. What has anything else in it, or is larger than an [int], is none. *)
+val number : string -> int option

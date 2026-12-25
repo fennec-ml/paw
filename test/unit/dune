@@ -9,6 +9,7 @@
    (run sh %{dep:../main.sh}))))
 
 (copy_files# ../../lib/*.ml)
+(copy_files# ../../lib/client/*.ml)
 (copy_files# ../../lib/conn/*.ml)
 (copy_files# ../../lib/http/*.ml)
 (copy_files# ../../lib/middleware/*.ml)
@@ -20,6 +21,7 @@
 (copy_files# ../../lib/setting/*.ml)
 (copy_files# ../../lib/tls/*.ml)
 (copy_files# ../../lib/ws/*.ml)
+(copy_files# ../../lib/client/*.c)
 (copy_files# ../../lib/http/*.c)
 (copy_files# ../../lib/server/*.c)
 
@@ -28,7 +30,7 @@
  (package paw)
  (foreign_stubs
   (language c)
-  (names http_parse_stubs open_files_stubs))
+  (names dial_stubs http_parse_stubs open_files_stubs))
  (libraries paw.path base64 bigstringaf ca-certs cstruct digestif domain-name eio eio.mock eio.unix eio_main hunt.unit hunt.prop ipaddr
   mirage-crypto mirage-crypto-rng.unix ptime tls tls-eio unix x509 zarith zlib)
  (preprocess

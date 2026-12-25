@@ -1,4 +1,4 @@
-(** A connection to another server, for a protocol that there is no client for here. ({!Https_client} stands on it, and the mail.)
+(** A connection to another server, for a protocol that there is no client for here. ({!Client} stands on it.)
 
     {[
       (* what a mail server says about itself *)
@@ -48,3 +48,33 @@ val place : string -> usual:int -> string * int
 (** [fail server "does not take the mail: %s" why] raises the [Failure] of a server that keeps to the connection but not to what was
     agreed upon, with its name in front. *)
 val fail : t -> ('a, unit, string, 'b) format4 -> 'a
+
+(** {1 One that stays open}
+
+    {!connect} has all of this in one. *)
+
+(** The connection lasts as long as [sw].
+    @param sleep for tests, whose time goes faster *)
+val on : sw:Eio.Switch.t -> ?sleep:(float -> unit) -> net:_ Eio.Net.t -> ?patience:float -> ?public:bool -> host:string -> port:int -> unit -> t
+
+(** Whatever goes wrong in there with this connection is a [Failure] that says so in words. *)
+val explained : t -> (unit -> 'a) -> 'a
+
+(** From now on it may stand still for so many seconds. *)
+val wait_for : t -> float -> unit
+
+(** From now on it may say nothing for as long as it likes. *)
+val may_be_silent : t -> unit
+
+(** How many bytes have come from it so far. *)
+val came : t -> int
+
+(** Something has gone wrong with the connection, and not only with what is said over it. *)
+val is_lost : t -> bool
+
+(** The other side has neither closed it nor said anything that nobody has read: with TLS that is a farewell, too. It may do so at any
+    time, so this is no promise. *)
+val is_quiet : t -> bool
+
+(** {!fail} for one that there is no connection to any more. *)
+val failed : host:string -> port:int -> ('a, unit, string, 'b) format4 -> 'a

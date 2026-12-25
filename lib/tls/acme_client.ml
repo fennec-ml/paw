@@ -1,7 +1,7 @@
 (* ACME v2 (RFC 8555) client over Eio — no Lwt. The JWS/JWK is hand-ASSEMBLED (base64url + JSON +
    concat), but the CRYPTOGRAPHY is the audited pure-OCaml stack: x509 / mirage-crypto for the RSA
    account key + RS256 signing + the CSR, digestif for SHA-256, base64 for base64url. The protocol
-   is driven over {!Https_client}. The JWK + thumbprint encoding (the one fiddly bit) is pinned to
+   is driven over {!Client}. The JWK + thumbprint encoding (the one fiddly bit) is pinned to
    known vectors in the tests, so it is provably spec-correct without a live server. *)
 
 (* A minimal, self-contained JSON reader (RFC 8259) — paw stays dependency-free (NO yojson),
@@ -194,18 +194,18 @@ let str j k = Option.bind (Json.member k j) Json.to_string_opt
 let list j k = match Option.bind (Json.member k j) Json.to_list_opt with Some l -> l | None -> []
 let must j k = match str j k with Some v -> v | None -> stop "the answer of the authority has no %s" k
 
-let parse (answer : Https_client.response) =
+let parse (answer : Client.response) =
   try Json.parse answer.body with Json.Error _ -> stop "the authority answered %d, and what it said is no JSON" answer.status
 
 (* RFC 7807: the kind of a problem, and in words what it is *)
-let problem (answer : Https_client.response) =
+let problem (answer : Client.response) =
   match Json.parse answer.body with
   | json -> (Option.value (str json "type") ~default:"", Option.value (str json "detail") ~default:(Printf.sprintf "it answered %d" answer.status))
   | exception Json.Error _ -> ("", Printf.sprintf "it answered %d" answer.status)
 
 (* a number of seconds, or a date *)
-let retry_after ~now (answer : Https_client.response) =
-  Option.bind (Https_client.header_get answer.headers "retry-after") (fun text ->
+let retry_after ~now (answer : Client.response) =
+  Option.bind (Client.header_get answer.headers "retry-after") (fun text ->
       match int_of_string_opt text with Some seconds -> Some (float seconds) | None -> Option.map (fun date -> date -. now) (Http_date.parse text))
 
 (* ──── one order ──── *)
@@ -223,8 +223,8 @@ let obtain ~net ~clock ?authenticator ?dns ~directory ~account_key ?email ~show 
   let now () = Eio.Time.now clock in
   let refused answer = stop ?again_in:(retry_after ~now:(now ()) answer) "the authority says: %s" (snd (problem answer)) in
   let ask ?headers ?body meth url =
-    let answer = Https_client.request ~net ?authenticator ~meth ?headers ?body url in
-    Option.iter (( := ) nonce) (Https_client.header_get answer.headers "replay-nonce");
+    let answer = Client.request ~net ?authenticator ~meth ?headers ?body url in
+    Option.iter (( := ) nonce) (Client.header_get answer.headers "replay-nonce");
     answer
   in
   (* each request is signed with the key of the account, and has the nonce of the answer before. One that is not good any more is no
@@ -273,7 +273,7 @@ let obtain ~net ~clock ?authenticator ?dns ~directory ~account_key ?email ~show 
     ignore (ask "HEAD" (must directory "newNonce"));
     let contact = match email with Some address -> Printf.sprintf {|,"contact":["mailto:%s"]|} address | None -> "" in
     let made = post (must directory "newAccount") ~payload:(Printf.sprintf {|{"termsOfServiceAgreed":true%s}|} contact) in
-    let where (answer : Https_client.response) = match Https_client.header_get answer.headers "location" with Some url -> url | None -> stop "the authority does not say where to go on" in
+    let where (answer : Client.response) = match Client.header_get answer.headers "location" with Some url -> url | None -> stop "the authority does not say where to go on" in
     account := Some (where made);
     let ordered = post (must directory "newOrder") ~payload:(Printf.sprintf {|{"identifiers":[{"type":"dns","value":"%s"}]}|} name) in
     let order = parse ordered in

@@ -22,7 +22,7 @@ val within : range list -> string -> bool
 val counts_as : string -> string
 
 (** Whether it is an address of the internet, and not one that means a network of one's own, this machine, a cloud's own services
-    ([169.254.169.254]) or nobody: for calls to where a user says ([Https_client.request ~public:true]). *)
+    ([169.254.169.254]) or nobody: for calls to where a user says ([Client.request ~public:true]). *)
 val is_public : Eio.Net.Ipaddr.v4v6 -> bool
 
 (** An IPv4 client that came over a socket for both families has [::ffff:203.0.113.7]; this is [203.0.113.7]. *)

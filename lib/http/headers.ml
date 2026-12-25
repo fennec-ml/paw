@@ -54,3 +54,6 @@ let rec has_token h name token =
   match h with
   | [] -> false
   | (k, v) :: rest -> (ci_equal k name && lists v token) || has_token rest name token
+
+(* digits and nothing else: OCaml would read "0x10" and "1_000", too *)
+let number s = if s <> "" && String.for_all (function '0' .. '9' -> true | _ -> false) s then int_of_string_opt s else None

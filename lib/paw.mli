@@ -523,7 +523,7 @@ module Acme = Acme
 
 (** Call another server over HTTP: an external API, a webhook, another service, the provider of a sign-in. One that does not
     answer runs into a timeout. *)
-module Https_client = Https_client
+module Client = Client
 
 (** A connection to another server, for a protocol of your own. *)
 module Dial = Dial

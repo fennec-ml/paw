@@ -40,7 +40,7 @@ let serve ~clock ~places ~stop ~on_error ~told ~on_trouble doors =
 
 let run ~domain_mgr ~domains ~clock ~places ~stop ~on_error ~on_trouble doors =
   let told = Atomic.make neg_infinity in
-  let serve () = Minor_heap.enlarge (); serve ~clock ~places ~stop ~on_error ~told ~on_trouble doors in
+  let serve () = Minor_heap.enlarge (); Client_pool.run @@ fun () -> serve ~clock ~places ~stop ~on_error ~told ~on_trouble doors in
   Eio.Switch.run @@ fun sw ->
   for _ = 2 to domains do Eio.Fiber.fork ~sw (fun () -> Eio.Domain_manager.run domain_mgr serve) done;
   serve ()

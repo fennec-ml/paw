@@ -152,7 +152,7 @@ module Https = Https
 module Cert_store = Cert_store
 module Acme = Acme
 module Dial = Dial
-module Https_client = Https_client
+module Client = Client
 module Setting = Setting
 
 module Parts = struct

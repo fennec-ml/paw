@@ -1,4 +1,4 @@
-(* One live websocket on the server's side. The fiber that serves it reads. Beside it one fiber writes what waits in the outbox,
+(* One live websocket, on the server's side or on the client's. The fiber that serves it reads. Beside it one fiber writes what waits in the outbox,
    and one looks whether the other side is still there. Whichever way the reading ends, the other two end with it, so that a
    closed websocket leaves nothing behind.
 
@@ -29,7 +29,8 @@ let frame ?(payload = "") opcode = { Ws.fin = true; rsv1 = false; opcode; payloa
 (* what a frame that waits takes in memory, for an empty one is not nothing: a client can ask for millions of them with its pings *)
 let weight (frame : Ws.frame) = 100 + String.length frame.payload
 
-let serve ~sw ~clock ~came ?(ping_every = 30.) ?protocol ?(max_message = Ws.max_message_size) ~compressed ~failed (r : Eio.Buf_read.t) (w : Eio.Buf_write.t) (setup : Ws_channel.t -> unit) =
+let serve ~sw ~clock ~came ?(ping_every = 30.) ?mask ?protocol ?(max_message = Ws.max_message_size) ~compressed ~failed (r : Eio.Buf_read.t) (w : Eio.Buf_write.t) (setup : Ws_channel.t -> unit) =
+  let write_frame frame = Ws.write_frame w frame ?mask:(Option.map (fun mask -> mask ()) mask) in
   let outbox : Ws.frame Eio.Stream.t = Eio.Stream.create max_int and over = Atomic.make false in
   let taken = Eio.Condition.create () in
   (* nothing is too much while the client's own message is answered *)
@@ -60,7 +61,7 @@ let serve ~sw ~clock ~came ?(ping_every = 30.) ?protocol ?(max_message = Ws.max_
     let together = compressed = `Together && Atomic.get waiting >= worthwhile in
     let rec put size ~first (frame : Ws.frame) =
       let pack = (frame.opcode = Text || frame.opcode = Binary) && (together || (compressed = `Each && String.length frame.payload >= worthwhile)) in
-      Ws.write_frame w (if pack then { frame with rsv1 = true; payload = Deflate.compress ~first frame.payload } else frame);
+      write_frame (if pack then { frame with rsv1 = true; payload = Deflate.compress ~first frame.payload } else frame);
       let size = size + weight frame and first = first && not (pack && together) in
       if frame.opcode = Close then said := true;
       match if size < piece && not !said then Eio.Stream.take_nonblocking outbox else None with Some frame -> put size ~first frame | None -> size
@@ -98,7 +99,7 @@ let serve ~sw ~clock ~came ?(ping_every = 30.) ?protocol ?(max_message = Ws.max_
 
   let next () =
     if Atomic.get waiting > room then until_waiting_at_most room;
-    match Ws.read_frame r ~at_most:max_message with frame -> frame | exception (Eio.Cancel.Cancelled _ as e) -> raise e | exception _ -> Ws.Eof
+    match Ws.read_frame r ~is_masked:(mask = None) ~at_most:max_message with frame -> frame | exception (Eio.Cancel.Cancelled _ as e) -> raise e | exception _ -> Ws.Eof
   in
   (* A complete message goes to the app. A compressed one inflates under the message limit (a bomb: 1009, Message Too Big); a
      corrupt one fails the connection (RFC 7692 §8: 1007) and does not reach the app as raw bytes. Nor does a text that is no
@@ -153,7 +154,7 @@ let serve ~sw ~clock ~came ?(ping_every = 30.) ?protocol ?(max_message = Ws.max_
     Eio.Condition.broadcast taken;
     try Eio.Cancel.protect ws.on_close with e -> failed e (Printexc.get_raw_backtrace ())
   in
-  let last = 
+  let last =
     Fun.protect ~finally:ended @@ fun () ->
     let last = Eio.Fiber.first (fun () -> read None) (fun () -> watch ~silent:0 ~before:(came ())) in
     why := if Atomic.get is_closing then !closed_by_app else (match last with `Gone -> (1006, "") | `Close code -> (code, "") | `Closed why -> why);
@@ -164,7 +165,7 @@ let serve ~sw ~clock ~came ?(ping_every = 30.) ?protocol ?(max_message = Ws.max_
     | `Gone -> false
     | (`Close _ | `Closed _) when !said -> true
     | (`Close code | `Closed (code, _)) ->
-      Ws.write_frame w (if code = 1005 then frame Close else Ws.close_frame code);
+      write_frame (if code = 1005 then frame Close else Ws.close_frame code);
       Eio.Time.with_timeout clock farewell (fun () -> Ok (Eio.Buf_write.flush w)) = Ok ()
   in
   if not heard_of_it then begin
