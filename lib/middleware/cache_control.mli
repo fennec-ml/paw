@@ -1,4 +1,4 @@
-(** Says of all answers how long they may be kept. One that says it itself has the last word.
+(** Sets [Cache-Control], which says how long a browser or a cache may keep a page. An answer that says it itself has the last word.
 
     {[ Paw.endpoint () |> Paw.use (Cache_control.make "no-store") |> Paw.get "/" home ]} *)
 

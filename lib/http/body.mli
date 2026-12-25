@@ -1,4 +1,4 @@
-(** The body of a request while it comes in, for what is too large to be held in memory.
+(** The body of a request while it comes in, for a large upload that is not to be held in memory.
 
     A route asks for it with [~body:(`Stream n)] and reads it from {!Conn.body}: *)
 

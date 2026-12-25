@@ -1,4 +1,4 @@
-(** Lets pages of other sites read what is here (CORS). Without it a browser keeps the answers from them.
+(** Allows cross-origin requests, with the headers of CORS: pages of other sites may read what is here. Without it a browser keeps the answers from them.
 
     {[ Paw.endpoint () |> Paw.use (Cors.make ~origins:[ "https://app.example.com" ] ~credentials:true ()) |> Paw.get "/" home ]}
 

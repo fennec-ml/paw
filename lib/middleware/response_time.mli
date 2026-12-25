@@ -1,4 +1,4 @@
-(** Says in each answer how long it took to make. The tools of a browser show it with the request ([Server-Timing]).
+(** Shows the response time: each answer says how long it took to make. The tools of a browser show it with the request ([Server-Timing]).
 
     {[ Paw.endpoint () |> Paw.prepend (Response_time.make ()) |> Paw.get "/" home ]} *)
 

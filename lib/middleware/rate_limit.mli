@@ -1,4 +1,4 @@
-(** So many requests for each client, and no more: whoever comes too often gets a 429, with a [Retry-After].
+(** Limits the rate of requests, so many for each client and no more: whoever comes too often gets a 429, with a [Retry-After].
 
     {[
       Paw.endpoint ()

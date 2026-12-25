@@ -1,4 +1,5 @@
-(** What a client says of the answer that it wants: compressed or not, only if it has changed, only a part of it.
+(** What a client says of the answer that it wants: compressed or not ([Accept-Encoding]), only if it has changed ([ETag]), only a part of it
+    ([Range]).
 
     {[
       let answer ~etag headers page =

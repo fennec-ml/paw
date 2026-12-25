@@ -1,4 +1,4 @@
-(** Sends whoever writes a path in another way on to the one that is meant: [/foo/] to [/foo], [/a//b] to [/a/b]. They would get the same page
+(** Removes trailing and double slashes from a path: it redirects [/foo/] to [/foo], and [/a//b] to [/a/b]. They would get the same page
     without this ({!Conn.path}), but to caches and search engines these are several.
 
     {[ Paw.endpoint () |> Paw.prepend (Normalize_path.make ()) |> Paw.get "/" home ]} *)

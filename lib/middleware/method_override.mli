@@ -1,4 +1,5 @@
-(** Lets a form of HTML say PUT, PATCH or DELETE, in a field of its own: a browser sends a POST for all of them. It has to come before the routes.
+(** Overrides the method, so that a form of HTML can say PUT, PATCH or DELETE in a field of its own: a browser sends a POST for all of them.
+    It has to come before the routes.
 
     {[ Paw.endpoint () |> Paw.prepend (Method_override.make ()) |> Paw.put "/orders/:id" create ]}
 

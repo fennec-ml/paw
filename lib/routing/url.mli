@@ -1,4 +1,4 @@
-(** Whole addresses of the app's own pages, for mails, feeds, and the way back from somebody who takes payments.
+(** Absolute URLs of the app's own pages, for mails, feeds, and the way back from somebody who takes payments.
 
     {[ let link order = Url.absolute ~endpoint:"admin" ("/orders/" ^ order) (* http://localhost:4001/orders/42, or https://admin.example.com/orders/42 *) ]}
 

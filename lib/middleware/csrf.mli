@@ -1,5 +1,5 @@
-(** Protects forms against CSRF, with tokens in them without which nothing is changed: a page of somebody else can make a visitor's browser send a form here, with the
-    cookies, but it cannot know the token. {!Same_origin} does it without tokens, and is enough for pages of today's browsers.
+(** Protects forms against CSRF, with tokens in them without which nothing is changed: a page of somebody else can make a visitor's browser
+    send a form here, with the cookies, but it cannot know the token. {!Same_origin} does it without tokens, and is enough for pages of today's browsers.
 
     {[
       let field c = Printf.sprintf {|<input type="hidden" name="_csrf_token" value="%s">|} (Csrf.token c)

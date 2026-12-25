@@ -1,4 +1,5 @@
-(** What is random, signed or sealed: for links in mails, for what a client keeps for us, for comparing secrets.
+(** Tokens that are random, signed or sealed, also with a time after which they expire: for links in mails, for what a client keeps for us,
+    for comparing secrets.
 
     {[
       let secret = Token.random 32 in

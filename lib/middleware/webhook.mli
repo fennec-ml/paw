@@ -1,5 +1,5 @@
-(** Whether what another service sends here is from that service: it has a secret in common with the app, and signs the body with it
-    (HMAC), as GitHub, Shopify and Slack do.
+(** Verifies the signature of a webhook: whether what another service sends here is from that service. It has a secret in common with the
+    app, and signs the body with it (HMAC), as GitHub, Shopify and Slack do.
 
     {[ Paw.endpoint () |> Paw.post "/hooks/github" (Paw.seq [ Webhook.guard ~secret (); create ]) ]} *)
 

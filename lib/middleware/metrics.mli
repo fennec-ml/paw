@@ -1,4 +1,4 @@
-(** How many requests there were, and how long they took: for Prometheus, or for a function of your own.
+(** Metrics: how many requests there were, and how long they took, for Prometheus, or for a function of your own.
 
     {[
       let metrics = Metrics.prometheus ()

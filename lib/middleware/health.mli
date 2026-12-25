@@ -1,4 +1,4 @@
-(** Says that the server is there, for whoever watches over it.
+(** A health check: it says that the server is there, for a load balancer, or for whoever else watches over it.
 
     {[ Paw.endpoint () |> Paw.prepend (Health.make ()) |> Paw.get "/" home ]}
 

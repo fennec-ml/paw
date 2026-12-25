@@ -1,4 +1,4 @@
-(** Only for programs that send a token which you know, as [Authorization: Bearer …]. All others get a 401.
+(** Protects an API with bearer tokens: it is only for programs that send a token which you know, as [Authorization: Bearer …]. All others get a 401.
 
     {[ Paw.endpoint () |> Paw.post "/orders" create |> Paw.use_matched (Bearer_auth.make ~verify:is_ours ()) ]} *)
 

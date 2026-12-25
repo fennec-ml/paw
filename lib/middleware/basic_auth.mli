@@ -1,4 +1,4 @@
-(** A name and a password, which a browser asks for by itself: enough for a page that a few people know, over https.
+(** HTTP basic auth: a name and a password, which a browser asks for by itself: enough for a page that a few people know, over https.
 
     {[
       Paw.endpoint ()

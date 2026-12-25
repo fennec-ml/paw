@@ -78,7 +78,7 @@ val cookie : t -> string -> string option
     slash between two of them; one that belongs to a name stays [%2F] there. *)
 val segment : t -> string -> string
 
-(** The same, for whoever does not know the route. *)
+(** Reads a parameter of the path, as {!segment} does, for whoever does not know the route. *)
 val path_param : t -> string -> string option
 
 (** All of them, by name. *)
@@ -146,10 +146,10 @@ val limit_body : t -> int -> t
 val text : ?status:int -> ?headers:(string * string) list -> t -> string -> t
 
 
-(** Sends HTML. *)
+(** Sends an HTML response: a page. *)
 val html : ?status:int -> ?headers:(string * string) list -> t -> string -> t
 
-(** Sends JSON. The text is JSON already. *)
+(** Sends a JSON response. The text is JSON already. *)
 val json : ?status:int -> ?headers:(string * string) list -> t -> string -> t
 
 (** Sends anything else, with its content type. *)
@@ -163,8 +163,8 @@ val respond : t -> Http.response -> t
     @param status without it a 303 after a form, so that the browser goes on with GET, and a 302 after a GET *)
 val redirect : ?status:int -> t -> string -> t
 
-(** Sends a file as it is read. If there is none it is a 404. So it is for a path with [..] in it, and the log says why: no name that a visitor has
-    written may lead out of a folder.
+(** Sends a file, streamed as it is read, so that a large one takes no memory. If there is none it is a 404. So it is for a path
+    with [..] in it, and the log says why: no name that a visitor has written may lead out of a folder.
     @param download the name under which the browser keeps it, instead of showing it *)
 val send_file : t -> ?content_type:string -> ?download:string -> path:string -> unit -> t
 

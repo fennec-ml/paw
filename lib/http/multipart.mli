@@ -1,4 +1,4 @@
-(** Forms with files in them, [multipart/form-data] (RFC 7578). In a handler there are {!Conn.file} and {!Conn.each_part}.
+(** Uploads: forms with files in them, [multipart/form-data] (RFC 7578). In a handler there are {!Conn.file} and {!Conn.each_part}.
 
     {[
       let files content_type body =

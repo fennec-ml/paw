@@ -1,7 +1,7 @@
-(** Behind a proxy every client seems to be the proxy. It says who it was in [X-Forwarded-For], and whether they came over https in
-    [X-Forwarded-Proto]. Anybody can write these headers, so they count only if they come from a proxy that is trusted, and of several
-    addresses it is the last one that is no such proxy. {!Conn.remote_ip} and {!Conn.scheme} have it from then on, for everything that
-    goes by them: this has to be the first one.
+(** Finds the IP address of the client behind a reverse proxy or a load balancer, where every client seems to be the proxy. That says who it
+    was in [X-Forwarded-For], and whether they came over https in [X-Forwarded-Proto]. Anybody can write these headers, so they count only
+    if they come from a proxy that is trusted, and of several addresses it is the last one that is no such proxy. {!Conn.remote_ip} and
+    {!Conn.scheme} have it from then on, for everything that goes by them: this has to be the first one.
 
     {[ Paw.endpoint () |> Paw.prepend (Trusted_proxy.make ()) |> Paw.use (Force_https.make ()) |> Paw.get "/" home ]} *)
 

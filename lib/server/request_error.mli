@@ -1,5 +1,5 @@
-(** What goes wrong with a request beside the app's own answers. All of it takes one way, so that an app says in one place what it looks
-    like:
+(** The errors that are no answer of the app itself: no route, a handler that raises, a body that is too large. All of them take one way, so
+    an app says in one place what its error pages look like:
 
     {[
       let on_error = function

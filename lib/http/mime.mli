@@ -1,4 +1,4 @@
-(** Filename → MIME content-type, and which types are worth compressing. Pure.
+(** The content type of a file by its name, and which types are worth compressing.
 
     {[ let () = assert (Mime.of_path "/assets/app.css" = "text/css; charset=utf-8" && not (Mime.compressible "image/png")) ]} *)
 

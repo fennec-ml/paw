@@ -1,4 +1,4 @@
-(** Files of a folder, or of the program itself.
+(** Serves static files, of a folder or of the program itself.
 
     {[
       Paw.endpoint ()

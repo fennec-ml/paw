@@ -1,5 +1,6 @@
-(** Nobody else's page changes anything here with the cookies of somebody who has signed in (CSRF). A form or a script on such a page can
-    send a request, and the browser sends the cookies along, but it says where the request comes from. So this needs no tokens in forms.
+(** Protects against CSRF without tokens: nobody else's page changes anything here with the cookies of somebody who has signed in. A form or
+    a script on such a page can send a request, and the browser sends the cookies along, but it says where the request comes from. So this
+    needs no tokens in forms.
 
     {[ Paw.endpoint () |> Paw.use (Same_origin.make ()) |> Paw.post "/transfer" transfer ]}
 

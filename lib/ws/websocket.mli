@@ -1,4 +1,4 @@
-(** A websocket at a path.
+(** A websocket server at a path: the function gets each client that connects.
 
     {[
       Paw.endpoint ()

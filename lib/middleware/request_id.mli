@@ -1,5 +1,5 @@
-(** Gives each request an id (a correlation id): the log has it, the answer has it, and a visitor can say it when something is wrong. A proxy that has given one already
-    is believed.
+(** Gives each request an id (a correlation id): the log has it, the answer has it, and a visitor can say it when something is wrong. A
+    proxy that has given one already is believed.
 
     {[
       Paw.endpoint ()

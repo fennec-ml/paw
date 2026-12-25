@@ -1,4 +1,4 @@
-(** Tables as spreadsheets write and read them (RFC 4180).
+(** Reads and writes CSV, tables as spreadsheets have them (RFC 4180).
 
     {[
       let export = Csv.to_string ~bom:true ~neutralize:true [ [ "name"; "region" ]; [ "Ridge"; "north" ] ]

@@ -1,4 +1,4 @@
-(** Only for some addresses, or not for some, by {!Conn.remote_ip}. Behind a proxy {!Trusted_proxy} has to come before.
+(** Allows only some IP addresses, or blocks some, by {!Conn.remote_ip}. Behind a proxy {!Trusted_proxy} has to come before.
 
     {[ Paw.endpoint () |> Paw.use (Ip_filter.allow [ "10.0.0.0/8"; "203.0.113.7"; "2001:db8::/32" ]) |> Paw.get "/" home ]}
 

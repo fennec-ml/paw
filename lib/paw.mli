@@ -169,13 +169,13 @@ val files : Conn.t -> Multipart.part list
         | Some title -> c |> Paw.set_status 201 |> Paw.set_header "Location" ("/tasks/" ^ title) |> Paw.json "{}"
     ]} *)
 
-(** Sends HTML. *)
+(** Sends an HTML response: a page. *)
 val html : ?status:int -> ?headers:(string * string) list -> string -> t
 
 (** Sends plain text. *)
 val text : ?status:int -> ?headers:(string * string) list -> string -> t
 
-(** Sends JSON, as a handler of an API does. The text is JSON already: which library makes it is up to you. *)
+(** Sends a JSON response, as a handler of an API does. The text is JSON already: which library makes it is up to you. *)
 val json : ?status:int -> ?headers:(string * string) list -> string -> t
 
 (** Sends anything else, with its content type. *)
@@ -184,8 +184,8 @@ val send : ?status:int -> ?headers:(string * string) list -> content_type:string
 (** Sends the browser to another address. Without [status] it is a 303 after a form, so that the browser goes on with GET, and a 302 after a GET. *)
 val redirect : ?status:int -> string -> t
 
-(** Sends a file as it is read. With [download] the browser keeps it under this name. The path is one of the program's own: for names that
-    come from a visitor there is {!Static}. *)
+(** Sends a file, streamed as it is read, so that a large one takes no memory. With [download] the browser keeps it under this
+    name. The path is one of the program's own: for names that come from a visitor there is {!Static}. *)
 val send_file : ?content_type:string -> ?download:string -> path:string -> t
 
 (** Serves something that was made here, or was stored elsewhere, as a download: the browser keeps it as a file of this name. *)

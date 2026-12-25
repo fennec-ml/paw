@@ -1,5 +1,5 @@
-(** Server-sent events: the server sends them as they happen, for the [EventSource] of a browser: news, progress, a log that goes on. It is less than a
-    websocket, and it is enough where only the server has something to say.
+(** Server-sent events: the server sends them as they happen, for the [EventSource] of a browser: news,
+    progress, a log that goes on. It is less than a websocket, and it is enough where only the server has something to say.
 
     {[
       let app =

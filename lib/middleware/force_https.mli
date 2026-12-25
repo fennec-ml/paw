@@ -1,4 +1,4 @@
-(** Sends everybody on to https who has come without, to this server or to the proxy in front of it ({!Conn.over_https}). {!Paw.serve} does that by
+(** Redirects HTTP to HTTPS, whether it came to this server or to the proxy in front of it ({!Conn.over_https}). {!Paw.serve} does that by
     itself when it has a certificate; behind a proxy it is for this.
 
     {[ Paw.endpoint () |> Paw.prepend (Force_https.make ~hsts:31536000 ()) |> Paw.get "/" home ]} *)

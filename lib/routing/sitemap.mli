@@ -1,4 +1,4 @@
-(** [/sitemap.xml], from which a search engine learns of all pages ({{:https://www.sitemaps.org/protocol.html} sitemaps.org}).
+(** A sitemap, [/sitemap.xml], from which a search engine learns of all pages ({{:https://www.sitemaps.org/protocol.html} sitemaps.org}).
 
     {[
       let pages () = Sitemap.page "/" :: List.map (fun id -> Sitemap.page ~changefreq:"daily" ("/jobs/" ^ string_of_int id)) ids

@@ -1,4 +1,4 @@
-(** An app: the hosts that it is for, its routes, and the paws around them. {!Paw} has the verbs of this module, too.
+(** An app: the hosts that it is for (a domain, a subdomain, or all), its routes, and the paws around them. {!Paw} has the verbs of this module, too.
 
     {[
       let admin =

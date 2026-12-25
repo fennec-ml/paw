@@ -1,5 +1,5 @@
-(** What there is to say of a request that was answered. The server makes one of these for each, when all of it is known, and only if
-    somebody listens: {!Logger} makes a line of it, and [on_access] of {!Server.run} gets it as it is.
+(** The access log of one request: all that there is to say of it when it was answered. The server makes one of these for each, when all of
+    it is known, and only if somebody listens: {!Logger} makes a line of it, and [on_access] of {!Server.run} gets it as it is.
 
     {[ let slow (a : Access.t) = if Access.dur_ms a > 500. then prerr_endline (a.path ^ " took " ^ string_of_float (Access.dur_ms a) ^ " ms") ]} *)
 

@@ -1,4 +1,4 @@
-(** Certificates that you have, for [~tls] of {!Paw.serve}.
+(** HTTPS with certificates that you have, for [~tls] of {!Paw.serve}.
 
     {[ let () = Paw.serve ~tls:(Tls_termination.of_files ~cert:"fullchain.pem" ~key:"privkey.pem") [ web ] ]}
 
