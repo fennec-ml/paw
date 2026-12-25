@@ -49,13 +49,13 @@
   (logs
    (>= 0.7.0))
   (mirage-crypto
-   (>= 2.0.1))
+   (>= 2.4.1))
   (mirage-crypto-ec
-   (>= 2.0.1))
+   (>= 2.4.1))
   (mirage-crypto-pk
-   (>= 2.0.1))
+   (>= 2.4.1))
   (mirage-crypto-rng
-   (>= 2.0.1))
+   (>= 2.4.1))
   (mtime
    (>= 2.1.0))
   (ohex
