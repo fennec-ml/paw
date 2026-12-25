@@ -1,14 +1,15 @@
-# paw
+<img src="https://raw.githubusercontent.com/fennec-ml/paw/main/.github/scene.png" alt="paw. The whole web server, with a light touch. A fennec sets one paw on still water, and rings run out from it.">
 
-**The web server for OCaml 5: faster than Go, as small to write as Express, and complete.** HTTP/1.1, HTTP/2, websockets, routes, sessions, uploads, automatic HTTPS and an HTTP client
-come in one library, on all cores, and a handler is a plain function without a monad.
+**A fennec crosses hot sand so lightly that it hardly leaves a trace.** paw touches every request like that. It is the web server for OCaml 5: faster than Go, as small to write as
+Express, and complete, with HTTP/2, websockets, sessions, uploads and automatic HTTPS in one library.
 
-<img src="doc/speed.svg" width="720" alt="Requests per second. One core, 32 clients: paw 389 000, Rust with actix-web 458 000, Go with net/http 235 000, Node.js with Fastify 113 000. Four cores, 128 clients: paw 884 000, Rust 1 096 000, Go 276 000.">
+<img src="https://raw.githubusercontent.com/fennec-ml/paw/main/doc/speed.svg" width="720" alt="Requests per second. One core, 32 clients: paw 389 000, Rust with actix-web 458 000, Go with net/http 235 000, Node.js with Fastify 113 000. Four cores, 128 clients: paw 884 000, Rust 1 096 000, Go 276 000.">
 
-- **Fast.** On four cores it answers three times as many requests as Go, and 81% as many as Rust. [The numbers](#how-fast)
-- **Frugal.** An open connection takes 10 KB, half of what it takes in Go or Rust, and a server at rest uses no processor.
-- **Easy.** There is one idea to learn, an app is a value that a test can call, and the same program runs on a laptop and in production.
-- **Complete.** With HTTPS, HTTP/2 and compression built in, it needs no nginx in front of it.
+- **Fast.** On four cores it answers three times as many requests as Go. [The numbers](#how-fast)
+- **Frugal.** An open connection takes 10 KB, half of what it takes in Go or Rust, and a server at rest uses no processor. The smallest machine you can rent is enough.
+- **Easy.** One idea to learn, and handlers are plain functions: no monad, no callbacks. A test calls your app without a server.
+- **Complete.** It orders its own certificates, speaks HTTP/2 and compresses, so there is no nginx to set up in front of it.
+- **From laptop to production without a change.** Several apps, their hosts and HTTPS behave on your machine as they will out there.
 
 ## Start
 
@@ -119,6 +120,21 @@ let api = Paw.endpoint ~name:"api" ~hosts:[ "api.example.com" ] () |> Paw.get "/
 let () = Paw.serve [ app; api ]
 ```
 
+## Build something bigger on it
+
+What paw brings is made of paws, and yours are worth as much. A framework is a set of functions that add to an endpoint:
+
+```ocaml
+let resource name ~all ~one endpoint =
+  endpoint |> Paw.get ("/" ^ name) all |> Paw.get ("/" ^ name ^ "/:id") one
+
+let shop =
+  Paw.endpoint ()
+  |> resource "orders" ~all:(Paw.text "all orders") ~one:(fun c -> Paw.text ("order " ^ Paw.segment c "id") c)
+```
+
+[Fennec](https://github.com/Anonyfox/fennec) is such a framework: pages that render on the server and live on in the browser, live data and accounts, all of it standing on paw.
+
 ## All that is in it
 
 | | |
@@ -151,8 +167,7 @@ Over HTTPS, with 32 clients, paw gave 280 000, Go 199 000 and Node.js 94 000. Pa
 
 What an open connection takes: **9.6 KB** in paw, 19 KB in Go and in Rust, 9 KB in Node.js.
 
-This was on Linux, in a container on an Apple M5, with the server and its clients on different cores. x86 was not measured. [bench/stacks](bench/stacks) has the programs, all the numbers, and how they
-were taken. The speed comes from a poller of its own, a parser in C that allocates nothing, encryption with the instructions of ARM, and [a design](doc/design.md) in which a request
+Measured on Linux on an Apple M5, with the server and its clients on different cores. [bench/stacks](bench/stacks) has the programs and all the numbers, and measures your machine. The speed comes from a poller of its own, a parser in C that allocates nothing, encryption with the instructions of ARM, and [a design](doc/design.md) in which a request
 pays only for what it uses.
 
 ## Read on
@@ -162,6 +177,13 @@ pays only for what it uses.
 - [Operation](https://ocaml.org/p/paw/latest/doc/operation.html): settings, proxies, systemd, limits, and what to watch.
 - [How it works](doc/design.md) and [how to change it](CONTRIBUTING.md).
 
+## The family
+
+A fennec is the fox of the desert, where OCaml lives. [Fennec](https://github.com/Anonyfox/fennec) is the web framework, and its parts stand on their own feet:
+[**hunt**](https://github.com/fennec-ml/hunt) finds the bugs, [**burrow**](https://github.com/fennec-ml/burrow) keeps the data safe, **paw** touches the network.
+
 ## License
 
 MIT. The copy of the library tls in [vendor/tls](vendor/tls) has [one of its own](vendor/tls/LICENSE.md), BSD-2-Clause.
+
+Made by [Fox](https://anonyfox.com).
