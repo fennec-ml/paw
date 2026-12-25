@@ -10,9 +10,6 @@ gh repo edit fennec-ml/paw --visibility public --accept-visibility-change-conseq
 gh api --method PUT repos/fennec-ml/paw/private-vulnerability-reporting
 ```
 
-The [README](../README.md) says how to install paw without opam, and links to files of this repository. From the first version on that is `opam install paw`, and the links go to
-<https://ocaml.org/p/paw/latest/doc>.
-
 ## Each one
 
 [CHANGES.md](../CHANGES.md) begins with the version, without a "v", and below it says what is new for whoever uses paw. With that on `main`, and the tests green there:

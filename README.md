@@ -12,10 +12,10 @@ come in one library, on all cores, and a handler is a plain function without a m
 
 ## Start
 
-Paw needs OCaml 5.2 or later, on Linux or macOS. It is not on opam yet, so for now it comes from here:
+Paw needs OCaml 5.2 or later, on Linux or macOS.
 
 ```
-opam pin add paw git+https://github.com/fennec-ml/paw.git
+opam install paw
 ```
 
 ```dune
@@ -158,8 +158,8 @@ pays only for what it uses.
 ## Read on
 
 - [Examples](examples): nine whole programs, from a chat to a gateway.
-- [The interface](lib/paw.mli), with an example for nearly everything.
-- [Operation](doc/operation.mld): settings, proxies, systemd, limits, and what to watch.
+- [The documentation](https://ocaml.org/p/paw/latest/doc), with an example for nearly everything.
+- [Operation](https://ocaml.org/p/paw/latest/doc/operation.html): settings, proxies, systemd, limits, and what to watch.
 - [How it works](doc/design.md) and [how to change it](CONTRIBUTING.md).
 
 ## License
