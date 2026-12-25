@@ -49,6 +49,7 @@ depends: [
   "mtime" {>= "2.1.0"}
   "ohex" {>= "0.2.0"}
   "optint" {>= "0.3.0"}
+  "paw-path" {= version}
   "ptime" {>= "1.2.0"}
   "x509" {>= "1.2.0"}
   "zarith" {>= "1.13"}

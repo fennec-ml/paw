@@ -3,4 +3,4 @@
 (tests
  (names test_ways test_names)
  (package paw)
- (libraries paw paw.path eio eio_main hunt.unit unix))
+ (libraries paw paw-path eio eio_main hunt.unit unix))

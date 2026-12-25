@@ -13,7 +13,7 @@ dune exec --release bench/bench.exe      # what a request costs without a socket
 
 Compare a benchmark only with another run on the same machine, a moment before or after.
 
-- All of `lib` is one library, in folders by what it is about, but for `lib/path`: a program in a browser reads paths with that, too, so it has no dependency and no C.
+- All of `lib` is one library, in folders by what it is about, but for `lib/path`, which is the package `paw-path`: a program in a browser reads paths with that, too, so it has no dependency and no C.
 - Everything that a client sends may be sent to do harm. It has a limit for its size and one for its time, and the test for it is written with the change.
 - What a feature costs is paid by whoever uses it. A request that needs none of it allocates nothing for it: no timer, no line for a log that nobody reads, no table.
 - What only has to be done once is done when the server starts, such as reading routes and hosts. A mistake there ends the program with a sentence that says how to do it right.

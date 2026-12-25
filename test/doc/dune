@@ -28,7 +28,7 @@
  (modes byte)
  (flags
   (:standard -w -a+5+6+8+10))
- (libraries names paw paw.path base64 bigstringaf ca-certs cstruct digestif domain-name eio eio.unix eio_main ipaddr logs mirage-crypto-pk ptime paw_crypto paw_tls
+ (libraries names paw paw-path base64 bigstringaf ca-certs cstruct digestif domain-name eio eio.unix eio_main ipaddr logs mirage-crypto-pk ptime paw_crypto paw_tls
   unix x509 zlib))
 
 (rule

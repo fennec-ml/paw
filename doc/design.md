@@ -8,7 +8,7 @@ Each folder of `lib` stands on those before it.
 
 | | |
 |---|---|
-| `path` | What a path says. A library of its own, `paw.path`, since pages in a browser read paths, too. |
+| `path` | What a path says. A package of its own, `paw-path`, since pages in a browser read paths, too. |
 | `setting` `secret` | What the environment says; keys, tokens, and what is compared without telling how much of it was right. |
 | `http` | Requests, answers and what is in them. Nothing here waits, except where a body is read. |
 | `socket` | What the system tells of sockets, and what is to be sent to them. |
@@ -112,6 +112,6 @@ A websocket over HTTP/2 is refused with `HTTP_1_1_REQUIRED`, and browsers then o
 | `test/unit` | Each module by itself, with sockets in memory and a clock that is told how late it is. Many are properties: whatever comes in, this is so. |
 | `test/sockets` | A real server and real connections, also slow ones, broken ones, and ones that mean harm. |
 | `test/certificates` | An authority of our own that orders, checks and refuses. `with_pebble.ml` orders from [Pebble](https://github.com/letsencrypt/pebble), when somebody starts both by hand. |
-| `test/paths` | What a program in a browser sees of `paw.path`. |
+| `test/paths` | What a program in a browser sees of `paw-path`. |
 | `test/doc` | Every example in the documentation is compiled. |
 | `test/installed.sh` | The first program of the README, built outside with the package as it is installed. Only CI runs it. |

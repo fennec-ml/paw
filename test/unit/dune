@@ -34,7 +34,7 @@
  (foreign_stubs
   (language c)
   (names dial_stubs http_parse_stubs hash_stubs header_stubs open_files_stubs poller_stubs))
- (libraries paw.path base64 bigstringaf ca-certs cstruct digestif domain-name eio eio.mock eio.unix eio_main hunt.unit hunt.prop ipaddr
+ (libraries paw-path base64 bigstringaf ca-certs cstruct digestif domain-name eio eio.mock eio.unix eio_main hunt.unit hunt.prop ipaddr
   mirage-crypto mirage-crypto-pk mtime mtime.clock.os optint mirage-crypto-rng.unix ptime paw_crypto paw_tls unix x509 zarith zlib)
  (preprocess
   (pps hunt.ppx)))

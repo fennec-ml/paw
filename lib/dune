@@ -8,7 +8,7 @@
   (language c)
   (names dial_stubs http_parse_stubs hash_stubs header_stubs open_files_stubs poller_stubs))
  (libraries
-  paw.path
+  paw-path
   unix
   eio
   eio.unix
