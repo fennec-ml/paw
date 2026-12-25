@@ -38,6 +38,9 @@ val conn : t -> ?body:Body.source -> Http.request -> Conn.t
 (** How the body of this request is taken. *)
 val policy : t -> Http.request -> Body.policy
 
+(** Raises {!Body.Refused} for a form with files that nobody could read. *)
+val check_form : Headers.t -> unit
+
 (** The answer to one whose body cannot be taken. No handler sees it. *)
 val refuse : t -> Http.request -> int -> string -> Conn.t
 

@@ -17,7 +17,13 @@ let serve (dispatch : Dispatch.t) ?https ?(proxied = false) socket address =
       | Some from -> Option.fold from ~none:remote_ip ~some:Option.some
       | None | (exception (End_of_file | Eio.Time.Timeout)) -> raise Peer.Gone
     in
-    let answer = Http1.serve dispatch ~sw ~peer ~remote_ip in
+    (* a client that knows it beforehand may begin with HTTP/2 without TLS, too, as a proxy does *)
+    let answer ~scheme ?(is_http2 = false) flow =
+      let r = Eio.Buf_read.of_flow flow ~max_size:max_int (* whoever reads has a limit of its own *) in
+      Eio.Buf_write.with_flow flow @@ fun w ->
+      let http2 () = Http2.serve dispatch ~sw ~peer ~scheme ~remote_ip flow r w in
+      if is_http2 then http2 () else match Http1.serve dispatch ~sw ~peer ~scheme ~remote_ip flow r w with `Ended -> () | `Http2 -> http2 ()
+    in
     match https with
     | None -> answer ~scheme:"http" (Peer.flow peer)
     | Some https -> (
@@ -28,7 +34,9 @@ let serve (dispatch : Dispatch.t) ?https ?(proxied = false) socket address =
         Option.map (fun certificate -> Tls_eio.server_of_flow certificate (Peer.flow peer)) (Https.certificate https wanted)
       in
       match Patience.wait dispatch.patience begun with
-      | Some flow -> answer ~scheme:"https" (flow :> Peer.socket)
+      | Some flow ->
+        let is_http2 = match Tls_eio.epoch flow with Ok { alpn_protocol = Some "h2"; _ } -> true | _ -> false in
+        answer ~scheme:"https" ~is_http2 (flow :> Peer.socket)
       | None -> ()
       | exception (Eio.Cancel.Cancelled _ as e) -> raise e
       | exception _ -> ())

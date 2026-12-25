@@ -63,6 +63,13 @@ let conn t ?body (req : Http.request) =
 let policy t (req : Http.request) =
   match List.find_map (fun endpoint -> endpoint.body req.meth req.path) (t.endpoints ~host:req.host) with Some policy -> policy | None -> `Whole t.max_body
 
+(* The app would see an empty form, and whoever has sent it would look for the mistake there. *)
+let check_form headers =
+  match Headers.get headers "content-type" with
+  | Some v when Multipart.is_form v && Multipart.boundary_of_content_type v = None ->
+    raise (Body.Refused (400, "multipart/form-data without a boundary of 1 to 70 characters"))
+  | _ -> ()
+
 let refuse t (req : Http.request) status why = refused t (Conn.make req) req status why
 
 let answered conn = match Conn.resp conn with Some resp -> resp | None -> Http.text ~status:404 "Not Found"

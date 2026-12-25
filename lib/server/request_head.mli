@@ -4,7 +4,7 @@
       let out = Http_parse.make_out () in
       match Request_head.read ~patience input out with
       | Head head -> answer (Request_head.to_request ~scheme:"http" ~remote_ip:None head)
-      | End -> ()
+      | End | Http2 -> ()
       | Refused (status, why) -> refuse status why
     ]} *)
 
@@ -13,6 +13,7 @@ type t = { meth : string; target : string; version : string; headers : Headers.t
 type outcome =
   | Head of t
   | End  (** nothing more comes, or nothing has come for as long as a client is waited for *)
+  | Http2  (** it is what HTTP/2 begins with, and nothing of it was read *)
   | Refused of int * string  (** with this status, and why *)
 
 (** Reads the next one. It may take as long as [patience] to begin, and as long once more to come to its end. What is there already

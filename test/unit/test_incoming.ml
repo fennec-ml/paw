@@ -7,7 +7,7 @@ type read = Req of string | Bad_request of string | Too_large of string | Too_sl
 let read_ ?(go_ahead = ignore) ~patience r =
   let refused status why = match status with 408 -> Too_slow why | 413 | 431 -> Too_large why | _ -> Bad_request why in
   match Request_head.read ~patience r (Http_parse.make_out ()) with
-  | End -> Conn_eof
+  | End | Http2 -> Conn_eof
   | Refused (status, why) -> refused status why
   | Head head -> (
     let go_ahead = if Headers.has_token head.headers "expect" "100-continue" then Some go_ahead else None in

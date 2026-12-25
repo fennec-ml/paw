@@ -12,6 +12,7 @@
 (copy_files# ../../lib/client/*.ml)
 (copy_files# ../../lib/conn/*.ml)
 (copy_files# ../../lib/http/*.ml)
+(copy_files# ../../lib/http2/*.ml)
 (copy_files# ../../lib/middleware/*.ml)
 (copy_files# ../../lib/secret/*.ml)
 (copy_files# ../../lib/observe/*.ml)

@@ -1,7 +1,7 @@
 (* What stands before the body of a request of HTTP/1. *)
 
 type t = { meth : string; target : string; version : string; headers : Headers.t }
-type outcome = Head of t | End | Refused of int * string
+type outcome = Head of t | End | Http2 | Refused of int * string
 
 let at_most = 64 * 1024
 
@@ -18,6 +18,10 @@ let check_host ~version headers =
 let pass_over_empty_line r =
   let there = Eio.Buf_read.peek r in
   if Cstruct.length there >= 2 && Cstruct.get_char there 0 = '\r' && Cstruct.get_char there 1 = '\n' then Eio.Buf_read.consume r 2
+
+let begins_http2 r =
+  let first = "PRI * HTTP/2" and there = Eio.Buf_read.peek r in
+  Cstruct.length there >= String.length first && Cstruct.to_string there ~len:(String.length first) = first
 
 let read ~(patience : Patience.t) r out =
   let parse () =
@@ -63,6 +67,7 @@ let read ~(patience : Patience.t) r out =
         head
       with
       | head -> Head head
+      | exception Bad _ when begins_http2 r -> Http2
       | exception Bad why -> Refused (400, why)
       | exception Body.Refused (status, why) -> Refused (status, why)
   end

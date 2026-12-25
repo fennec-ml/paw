@@ -26,7 +26,7 @@ let chain_of_pem ~cert ~key : chain =
    range here. A dev never has to think about protocol/cipher hardening. *)
 let server_of_chains (chains : chain list) : t =
   ensure_rng ();
-  let config certificates = or_fail "config" (Tls.Config.server ~ciphers:Tls_ciphers.ours ~certificates ()) in
+  let config certificates = or_fail "config" (Tls.Config.server ~ciphers:Tls_ciphers.ours ~alpn_protocols:[ "h2"; "http/1.1" ] ~certificates ()) in
   match chains with
   | [] -> failwith "TLS — no certificate"
   | [ c ] -> config (`Single c)
