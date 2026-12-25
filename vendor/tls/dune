@@ -1,4 +1,4 @@
-; The library tls with one change, see README.md. As it came, so what our own code would be warned of is left alone.
+; The library tls with a few changes, see README.md. As it came, so what our own code would be warned of is left alone.
 (library
  (name paw_tls)
  (package paw)

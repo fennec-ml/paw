@@ -17,12 +17,12 @@
 
 (package
  (name paw)
- (synopsis "A web server and toolkit for OCaml on Eio")
+ (synopsis "Fast web server: HTTP/1.1, HTTP/2, websockets, automatic HTTPS, on all cores")
  (description
-  "HTTP/1.1, HTTP/2 and websockets with routes, middleware, sessions, static files, event streams, virtual hosts, TLS and certificates of Let's Encrypt that come by themselves, on all cores, and a client for other servers. All of it is made of one type of function, Conn.t -> Conn.t.")
+  "A web server for OCaml 5 on Eio that is faster than Go's net/http, needs no proxy in front of it, and is as small to write as Express. It has HTTP/1.1, HTTP/2, websockets and server-sent events, routes, sessions, protection of forms, limits, static files, uploads and downloads of any size, virtual hosts, certificates of Let's Encrypt that are ordered and renewed by themselves, logs, metrics, and a client for HTTP and websockets. Handlers are plain functions without a monad, and all middleware is one type of function, Conn.t -> Conn.t.")
  (documentation https://ocaml.org/p/paw/latest/doc)
  (tags
-  (http http2 websocket web server client middleware tls acme eio))
+  ("org:fennec-ml" http http2 websocket sse web server client router middleware session tls https acme eio multicore))
  (depends
   (ocaml
    (>= 5.2))

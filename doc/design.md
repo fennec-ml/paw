@@ -96,6 +96,8 @@ A websocket over HTTP/2 is refused with `HTTP_1_1_REQUIRED`, and browsers then o
 
 - The header `Forwarded` (RFC 7239): proxies write `X-Forwarded-For`, and to believe two of them is a way to lie.
 - Proxies for the client, HTTP/3, and websockets over HTTP/2.
+- To pass on the answer of another server while it comes, with whatever status it has: that is the work of a proxy. The client reads such an answer piece by piece, and
+  `send_chunked` sends it where the status is known.
 - HTML, JSON and databases. The one reader of JSON here is for the authority of certificates, so that no package has to come along for it.
 
 ## Tests

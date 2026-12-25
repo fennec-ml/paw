@@ -1,7 +1,8 @@
 {0 paw}
 
-A web server and all that belongs to it. The {{:https://github.com/fennec-ml/paw} README} shows what it looks like, and {!Paw} has all of it: the functions that nearly
-every app needs stand there themselves, and each module behind it is one thing.
+A fast web server for OCaml 5, and all that belongs to it: HTTP/1.1, HTTP/2, websockets, routes, sessions, automatic HTTPS, and a client. The
+{{:https://github.com/fennec-ml/paw} README} shows what it looks like and how fast it is. {!Paw} has all of it: the functions that nearly every app needs stand there
+themselves, and each module behind it is one thing.
 
 {1 Where to begin}
 

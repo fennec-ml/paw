@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 256" width="720" height="256" role="img" aria-labelledby="t d">
+<title id="t">Requests per second</title>
+<desc id="d">One core, 32 clients: paw 389 000, Rust, actix-web 458 000, Go, net/http 235 000, Node.js, Fastify 113 000. Four cores, 128 clients: paw 884 000, Rust, actix-web 1 096 000, Go, net/http 276 000</desc>
+<style>
+  text { font: 13px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+  .head { font-weight: 600; fill: #1f2328 } .own { font-weight: 600; fill: #1f2328 }
+  rect { fill: #afb8c1 } .paw { fill: #c2571a }
+  @media (prefers-color-scheme: dark) {
+    text { fill: #9198a1 } .head, .own { fill: #f0f6fc }
+    rect { fill: #4d5662 } .paw { fill: #e8833a }
+  }
+</style>
+<text class="head" x="0" y="24">Requests per second, one core, 32 clients</text>
+<text class="own" x="138" y="52" text-anchor="end">paw</text>
+<rect class="paw" x="150" y="38" width="399" height="20" rx="3"/>
+<text class="own" x="557" y="52">389 000</text>
+<text x="138" y="78" text-anchor="end">Rust, actix-web</text>
+<rect x="150" y="64" width="470" height="20" rx="3"/>
+<text x="628" y="78">458 000</text>
+<text x="138" y="104" text-anchor="end">Go, net/http</text>
+<rect x="150" y="90" width="241" height="20" rx="3"/>
+<text x="399" y="104">235 000</text>
+<text x="138" y="130" text-anchor="end">Node.js, Fastify</text>
+<rect x="150" y="116" width="116" height="20" rx="3"/>
+<text x="274" y="130">113 000</text>
+<text class="head" x="0" y="168">Requests per second, four cores, 128 clients</text>
+<text class="own" x="138" y="196" text-anchor="end">paw</text>
+<rect class="paw" x="150" y="182" width="379" height="20" rx="3"/>
+<text class="own" x="537" y="196">884 000</text>
+<text x="138" y="222" text-anchor="end">Rust, actix-web</text>
+<rect x="150" y="208" width="470" height="20" rx="3"/>
+<text x="628" y="222">1 096 000</text>
+<text x="138" y="248" text-anchor="end">Go, net/http</text>
+<rect x="150" y="234" width="118" height="20" rx="3"/>
+<text x="276" y="248">276 000</text>
+</svg>
