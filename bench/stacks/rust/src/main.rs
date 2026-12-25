@@ -1,5 +1,5 @@
 // Idiomatic actix-web — the extreme-speed case. HttpServer defaults its worker count
-// to the number of logical CPUs, so this is multicore out of the box.
+// to the number of logical CPUs, so this is multicore out of the box. CORES takes fewer.
 use actix_web::{web, App, HttpResponse, HttpServer};
 
 async fn plaintext() -> HttpResponse {
@@ -22,6 +22,10 @@ async fn main() -> std::io::Result<()> {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(8080);
+    let cores = std::env::var("CORES")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
     HttpServer::new(|| {
         App::new()
             .route("/plaintext", web::get().to(plaintext))
@@ -29,6 +33,7 @@ async fn main() -> std::io::Result<()> {
             .route("/user/{id}", web::get().to(user))
     })
     .bind_auto_h2c(("127.0.0.1", port))?
+    .workers(cores)
     .run()
     .await
 }

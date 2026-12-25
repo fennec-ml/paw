@@ -5,11 +5,11 @@ import cluster from "node:cluster";
 import os from "node:os";
 import Fastify from "fastify";
 
+const CORES = Number(process.env.CORES || os.cpus().length);
 const PORT = Number(process.env.PORT || 8080);
 
-if (cluster.isPrimary) {
-  const workers = os.cpus().length;
-  for (let i = 0; i < workers; i++) cluster.fork();
+if (cluster.isPrimary && CORES > 1) {
+  for (let i = 0; i < CORES; i++) cluster.fork();
 } else {
   const app = Fastify({ logger: false });
 

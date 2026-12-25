@@ -4,6 +4,7 @@
 #   ./run.sh                 all of them
 #   ./run.sh paw go          only these
 #   SECONDS_EACH=3 ./run.sh  shorter, and less reliable
+#   CORES=1 ./run.sh         each server on one core
 #   BUILD=no ./run.sh        with what is built already: building asks the registries of the others for their packages
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -13,6 +14,8 @@ port=${PORT:-8080}
 threads=${THREADS:-4}
 connections=${CONNECTIONS:-256}
 each=${SECONDS_EACH:-10}
+cores=${CORES:-$(getconf _NPROCESSORS_ONLN)}
+export CORES=$cores
 url=http://127.0.0.1:$port
 work=$(mktemp -d)
 server=
@@ -44,32 +47,47 @@ build() {
 
 run() {
   case $1 in
-    paw) PAW_ENV=production PAW_HOST=127.0.0.1 PAW_PORT=$port exec "$root/_build/default/bench/stacks/paw/server.exe" ;;
-    go) PORT=$port exec go/server ;;
+    paw) PAW_ENV=production PAW_HOST=127.0.0.1 PAW_PORT=$port PAW_PARALLELISM=$cores exec "$root/_build/default/bench/stacks/paw/server.exe" ;;
+    go) GOMAXPROCS=$cores PORT=$port exec go/server ;;
     rust) PORT=$port exec rust/target/release/paw-bench-rust ;;
     node) cd node && PORT=$port exec node server.js ;;
-    elixir) cd elixir && MIX_ENV=prod PORT=$port exec mix run --no-halt ;;
+    elixir) cd elixir && MIX_ENV=prod ERL_FLAGS="+S $cores" PORT=$port exec mix run --no-halt ;;
   esac
 }
 
 answers() { curl -fs -o /dev/null "$url/plaintext"; }
 http1() { wrk -t"$threads" -c"$connections" -d"$1s" "${@:2}" 2>/dev/null | awk '/Requests\/sec/ { printf "%.0f", $2 }'; }
+alone() { wrk -t1 -c1 -d"$1s" "${@:2}" 2>/dev/null | awk '/Requests\/sec/ { printf "%.0f", $2 }'; }
 # wrk does not know HTTP/2: 100 requests at a time on each of 16 connections
 http2() { "$here/load/load" -seconds "$1" -connections 16 -streams 100 "$2"; }
 
+# the seconds of processor that the server and its workers have used so far
+used() {
+  local pids="$server $(pgrep -P "$server" | tr '\n' ' ')"
+  if [ -r /proc/self/stat ]; then
+    for pid in $pids; do cat "/proc/$pid/stat" 2>/dev/null; done | awk -v hz="$(getconf CLK_TCK)" '{ sub(/.*\) /, ""); sum += $12 + $13 } END { print sum / hz }'
+  else
+    ps -o time= -p "$(echo $pids | tr ' ' ',')" | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; sum += s } END { print sum }'
+  fi
+}
+
+# requests per second, and the microseconds of processor that each takes, which hardly depend on what else the machine does
 measure() {
-  local how=$1
+  local how=$1 before rate
   shift
   "$how" 1 "$@" >/dev/null 2>&1 # warm up
-  printf ' %10s' "$("$how" "$each" "$@" 2>/dev/null || echo -)"
+  before=$(used)
+  rate=$("$how" "$each" "$@" 2>/dev/null)
+  awk -v rate="${rate:-0}" -v used="$(echo "$(used) $before" | awk '{ print $1 - $2 }')" -v each="$each" \
+    'BEGIN { if (rate > 0) printf " %9d %5.2f", rate, used * 1e6 / (rate * each); else printf " %9s %5s", "-", "" }'
 }
 
 if answers; then echo "something runs on port $port already: PORT=… takes another" >&2; exit 1; fi
 (cd load && go build -o load .) || exit 1
 [ $# -gt 0 ] || set -- go rust node elixir paw
 
-echo "requests per second, $each s each, $connections connections, $(getconf _NPROCESSORS_ONLN) cores shared with the load"
-printf '%-8s %10s %10s %10s %10s %10s\n' "" plaintext json browser "16 in one" HTTP/2
+echo "requests per second, and microseconds of processor for each: $each s each, $connections connections, servers on $cores of $(getconf _NPROCESSORS_ONLN) cores"
+printf '%-8s %15s %15s %15s %15s %15s\n' "" "one client" plaintext browser "16 in one" HTTP/2
 for stack; do
   [ "${BUILD:-yes}" = no ] || build "$stack" || { echo "$stack: not built"; continue; }
   (run "$stack") >"$work/$stack.log" 2>&1 &
@@ -77,11 +95,11 @@ for stack; do
   for _ in $(seq 80); do answers && break; sleep 0.25; done
   if ! answers; then echo "$stack: does not start"; tail -5 "$work/$stack.log"; stop; continue; fi
   printf '%-8s' "$stack"
+  measure alone "$url/plaintext"
   measure http1 "$url/plaintext"
-  measure http1 "$url/json"
   measure http1 -s browser.lua "$url/plaintext"
   measure http1 -s pipeline.lua "$url/plaintext"
-  if curl -fs --http2-prior-knowledge -o /dev/null "$url/plaintext"; then measure http2 "$url/plaintext"; else printf ' %10s' -; fi
+  if curl -fs --http2-prior-knowledge -o /dev/null "$url/plaintext"; then measure http2 "$url/plaintext"; else printf ' %9s' -; fi
   echo
   stop
 done
