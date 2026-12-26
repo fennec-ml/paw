@@ -15,8 +15,9 @@
 (** Answers POST, PUT, DELETE and all others that change something with a 403, unless a token comes with it, in a header or in a field
     of the form. {!Session.make} has to come before.
     @param secret what the tokens are signed with, else a key that is made from {!Secret}
-    @param safe the methods that need none *)
-val make : ?secret:string -> ?field:string -> ?header:string -> ?safe:string list -> unit -> Pipeline.t
+    @param safe the methods that need none
+    @param deny what is answered instead of the plain 403. This happens to an honest visitor too, whose page was open for longer than a token is valid *)
+val make : ?secret:string -> ?field:string -> ?header:string -> ?safe:string list -> ?deny:Pipeline.t -> unit -> Pipeline.t
 
 (** One for the visitor's session. It is another one each time, so that nobody can guess it from the size of compressed pages (BREACH).
     @param valid_for so many seconds, an hour otherwise

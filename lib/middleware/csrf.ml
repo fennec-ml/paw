@@ -124,7 +124,8 @@ let%test "past-expiry -> Expired" =
   let expired = token ~secret:app_secret ~valid_for:(-1.0) c in
   verify ~secret:app_secret c expired = Expired
 
-let make ?secret ?(field = "_csrf_token") ?(header = "x-csrf-token") ?(safe = [ "GET"; "HEAD"; "OPTIONS" ]) () : Pipeline.t =
+let make ?secret ?(field = "_csrf_token") ?(header = "x-csrf-token") ?(safe = [ "GET"; "HEAD"; "OPTIONS" ])
+    ?(deny = fun c -> Conn.text ~status:403 c "CSRF token invalid or missing") () : Pipeline.t =
   let key =
     match secret with
     | Some s ->
@@ -146,7 +147,7 @@ let make ?secret ?(field = "_csrf_token") ?(header = "x-csrf-token") ?(safe = [ 
     in
     match submitted with
     | Some tok when verify ~secret:keys.now c tok = Ok || Option.fold keys.before ~none:false ~some:(fun secret -> verify ~secret c tok = Ok) -> c
-    | _ -> Conn.text ~status:403 c "CSRF token invalid or missing"
+    | _ -> deny c
 
 let%test "weak secret rejected" =
   (match (try Some (make ~secret:"short" ()) with Invalid_argument _ -> None) with Some _ -> false | None -> true)
@@ -233,6 +234,10 @@ let%test_unit "POST with no token -> 403" =
   let csrf = make ~secret:app_secret () in
   Hunt_unit.check "no token -> 403"
     ((match Conn.resp (csrf (mk ())) with Some r -> r.Http.status | None -> 0) = 403)
+
+let%test "another answer to it can be given" =
+  let conn = Session.make ~secret:sess_secret () (Conn.make (req ~meth:Http.POST "/")) in
+  match Conn.resp (make ~secret:app_secret ~deny:(fun c -> Conn.text ~status:403 c "load the page again") () conn) with Some r -> r.Http.body = "load the page again" | None -> false
 
 let%test_unit "POST with bad token -> 403" =
   let g = with_session () in
