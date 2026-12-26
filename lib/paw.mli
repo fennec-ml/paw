@@ -105,6 +105,12 @@ val app : ?at:string -> (string -> Endpoint.page option) -> Endpoint.t -> Endpoi
 (** How many bytes a body has at most, for all routes that say nothing about it themselves. Without it that is 8 MB. *)
 val max_body : int -> Endpoint.t -> Endpoint.t
 
+(** Its own answers to what goes wrong: an address that there is not, a handler that raises, a body that is too large. They come before the
+    [~on_error] of {!serve}, and know the connection.
+
+    {[ Paw.endpoint ~name:"api" () |> Paw.on_error (fun _ what -> Paw.json_errors what) ]} *)
+val on_error : (Conn.t -> Request_error.t -> Http.response) -> Endpoint.t -> Endpoint.t
+
 (** {2 Paws for all routes} *)
 
 (** Adds middleware: a paw that is asked for every request, before the routes. Several are asked in the order in which they are added. *)

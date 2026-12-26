@@ -128,7 +128,7 @@ let run ?(timeout = 30.) ?(request_timeout = 0.) ?(grace = 10.) ?(max_conns = 10
         | sockets -> [ (sockets, answering ?https (snd (List.hd doors))) ]
       in
       file := Listener.file_of where;
-      let redirect answer = answering (fun ~host:_ -> [ { Dispatch.handler = answer; allowed = (fun ~path:_ -> []); body = (fun _ _ -> None) } ]) in
+      let redirect answer = answering (fun ~host:_ -> [ { Dispatch.handler = answer; on_error = None; allowed = (fun ~path:_ -> []); body = (fun _ _ -> None) } ]) in
       let plain = Option.to_list (Option.map (fun (sockets, answer) -> (sockets, redirect answer)) (Option.bind https (plain_door ~dev where plan))) in
       let told doors = List.concat_map (fun (sockets, _) -> List.concat_map Listener.told sockets) doors in
       let listening = { Places.addresses = told opened; plain = told plain; urls = (if given = [] then Places.urls ~tls place entries else []) } in

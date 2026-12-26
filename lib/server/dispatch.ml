@@ -1,9 +1,10 @@
 (* From a request to its answer, whatever protocol both are sent with. *)
 
-type endpoint = { handler : Pipeline.t; allowed : path:string -> Http.meth list; body : Http.meth -> string -> Body.policy option }
+type endpoint = { handler : Pipeline.t; allowed : path:string -> Http.meth list; body : Http.meth -> string -> Body.policy option;
+  on_error : (Conn.t -> Request_error.t -> Http.response) option }
 
 let compile endpoint =
-  { handler = Endpoint.handler endpoint; allowed = (fun ~path -> Endpoint.allowed_methods endpoint ~path); body = Endpoint.body endpoint }
+  { handler = Endpoint.handler endpoint; on_error = Endpoint.errors endpoint; allowed = (fun ~path -> Endpoint.allowed_methods endpoint ~path); body = Endpoint.body endpoint }
 
 type t = {
   endpoints : host:string -> endpoint list;
@@ -17,15 +18,28 @@ type t = {
   drain : Drain.t;
 }
 
+(* The endpoint knows best what its errors look like. A page for an error that fails itself may not leave anybody without an answer. *)
+let answer_to t conn what =
+  match Conn.on_error conn with
+  | None -> t.on_error what
+  | Some answer -> (
+    match answer conn what with
+    | resp -> resp
+    | exception exn ->
+      let backtrace = Printexc.get_raw_backtrace () in
+      Eio.Fiber.check ();
+      Setting.tell "the answer to an error of %s has failed: %s" (Conn.path conn) (Access.failure exn backtrace);
+      t.on_error what)
+
 (* The access log tells a failure. Without one it is told here, so that none is silent. *)
 let failed t conn (req : Http.request) error what =
-  let resp = t.on_error what in
+  let resp = answer_to t conn what in
   (* some exceptions the app answers as a refusal, a 404 or 403: these are no failures *)
   let error = if resp.status >= 500 then Some error else None in
   if Conn.access_sink conn = None && t.on_access = None then Option.iter (Setting.tell "%s %s: %s" (Http.string_of_meth req.meth) req.path) error;
   Conn.fail conn ?error resp
 
-let refused t conn (req : Http.request) status why = Conn.fail conn ~error:why (t.on_error (Refused (status, req)))
+let refused t conn (req : Http.request) status why = Conn.fail conn ~error:why (answer_to t conn (Refused (status, req)))
 
 (* A deadline is a timer and a scope of its own for each request, which costs more than all else here. It would catch only a handler
    that waits for something, so there is none unless somebody wants it. When it comes, all that the handler has begun is cancelled. What
@@ -92,15 +106,17 @@ let%test_unit "sub-fibers cancelled at deadline [budget 250ms: waits out its dea
    trace. *)
 let conn t ?body (req : Http.request) =
   let endpoints = t.endpoints ~host:req.host in
-  let rec first = function
+  (* the first with answers of its own to an error is asked for one when nobody is there for this *)
+  let rec first own = function
     | [] ->
+      let conn = match own with Some conn -> conn | None -> Conn.make req in
       let allowed = List.sort_uniq compare (List.concat_map (fun endpoint -> endpoint.allowed ~path:req.path) endpoints) in
-      Conn.respond (Conn.make req) (Request_error.no_answer ~on_error:t.on_error req allowed)
-    | endpoint :: others ->
-      let conn = run t endpoint.handler (Conn.make ?body req) in
-      if Conn.answered conn then conn else first others
+      Conn.respond conn (Request_error.no_answer ~on_error:(answer_to t conn) req allowed)
+    | (endpoint : endpoint) :: others ->
+      let conn = run t endpoint.handler (Conn.make ?body ?on_error:endpoint.on_error req) in
+      if Conn.answered conn then conn else first (if own = None && endpoint.on_error <> None then Some conn else own) others
   in
-  first endpoints
+  first None endpoints
 
 let policy t (req : Http.request) =
   match List.find_map (fun endpoint -> endpoint.body req.meth req.path) (t.endpoints ~host:req.host) with Some policy -> policy | None -> `Whole t.max_body
@@ -112,7 +128,9 @@ let check_form headers =
     raise (Body.Refused (400, "multipart/form-data without a boundary of 1 to 70 characters"))
   | _ -> ()
 
-let refuse t (req : Http.request) status why = refused t (Conn.make req) req status why
+let refuse t (req : Http.request) status why =
+  let on_error = List.find_map (fun (endpoint : endpoint) -> endpoint.on_error) (t.endpoints ~host:req.host) in
+  refused t (Conn.make ?on_error req) req status why
 
 let answered conn = match Conn.resp conn with Some resp -> resp | None -> Http.text ~status:404 "Not Found"
 

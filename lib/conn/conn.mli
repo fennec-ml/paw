@@ -307,8 +307,12 @@ val access_sink : t -> (Access.t -> unit) option
 
 (** {1 For the server} *)
 
-(** @param body to read it from, for a route that takes it as it comes: that of the request is empty then *)
-val make : ?body:Body.source -> Http.request -> t
+(** @param body to read it from, for a route that takes it as it comes: that of the request is empty then
+    @param on_error see {!Endpoint.on_error} *)
+val make : ?body:Body.source -> ?on_error:(t -> Request_error.t -> Http.response) -> Http.request -> t
+
+(** What {!make} was given. *)
+val on_error : t -> (t -> Request_error.t -> Http.response) option
 
 (** Whether there is an answer. *)
 val answered : t -> bool

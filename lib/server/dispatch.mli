@@ -13,6 +13,7 @@ type endpoint = {
   handler : Pipeline.t;
   allowed : path:string -> Http.meth list;  (** for which methods a path is there. This is asked once nobody has answered. *)
   body : Http.meth -> string -> Body.policy option;
+  on_error : (Conn.t -> Request_error.t -> Http.response) option;
 }
 
 (** Once, before the first request. *)
@@ -29,6 +30,9 @@ type t = {
   on_access : (Access.t -> unit) option;
   drain : Drain.t;
 }
+
+(** What is answered to an error of this connection: what its endpoint says, or else [on_error]. *)
+val answer_to : t -> Conn.t -> Request_error.t -> Http.response
 
 (** Runs the handlers. What comes back has an answer in any case: an exception, a deadline and a request that nobody is there for go
     through [on_error].

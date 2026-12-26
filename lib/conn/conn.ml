@@ -13,6 +13,7 @@ type websocket = { setup : Ws_channel.t -> unit; origins : Origin.rule list opti
 type t = {
   req : Http.request;
   started_at : float;
+  on_error : (t -> Request_error.t -> Http.response) option;  (* of the endpoint that is asked *)
   mutable incoming : Body.source option;  (* when the route takes the body while it comes in *)
   (* the answer *)
   mutable state : state;
@@ -40,8 +41,8 @@ type t = {
   mutable access_sink : (Access.t -> unit) option;
 }
 
-let make ?body req =
-  { req; started_at = Access.now (); incoming = body; state = Open; status = 200; resp_headers = []; resp_body = ""; stream = None; upgrade = None;
+let make ?body ?on_error req =
+  { req; started_at = Access.now (); on_error; incoming = body; state = Open; status = 200; resp_headers = []; resp_body = ""; stream = None; upgrade = None;
     before_send = []; before_send_last = []; query_params = None; cookies = None; form = None; assigns = Assigns.empty; meth_override = None;
     ip_override = None; scheme_override = None; route = ""; path_params = []; guard = None; error = None; access_sink = None }
 
@@ -408,6 +409,7 @@ let halt c = if c.state = Open then c.state <- Halted; c
 (* what the server asks for *)
 
 let answered c = c.state <> Open
+let on_error c = c.on_error
 let%test "fresh not answered" =
   not (answered (make (req_ "/x")))
 

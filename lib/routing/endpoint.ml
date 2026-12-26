@@ -13,11 +13,12 @@ type t = {
   items : item list;  (* the last one first *)
   matched : Pipeline.t list;  (* the last one first *)
   max_body : int option;
+  on_error : (Conn.t -> Request_error.t -> Http.response) option;
 }
 
 type page = unit -> [ `Html of int * string | `Json of int * string | `Text of int * string ]
 
-let make ~name ?(hosts = [ "*" ]) () = { name; hosts; items = []; matched = []; max_body = None }
+let make ~name ?(hosts = [ "*" ]) () = { name; hosts; items = []; matched = []; max_body = None; on_error = None }
 let name t = t.name
 let%test "name is carried" =
   let e = make ~name:"app" ~hosts:[ "app.example.com" ] () in
@@ -38,6 +39,8 @@ let prepend paw t = { t with items = t.items @ [ Paw paw ] }
 let use_matched paw t = { t with matched = paw :: t.matched }
 let pipe_matched paws t = List.fold_left (Fun.flip use_matched) t paws
 let max_body n t = { t with max_body = Some n }
+let on_error f t = { t with on_error = Some f }
+let errors t = t.on_error
 
 let add meth ?(doc = "") ?body path handler t = { t with items = Route { info = { meth; path; doc }; handler; body } :: t.items }
 let get ?doc path handler = add GET ?doc path (Is handler)

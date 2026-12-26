@@ -58,6 +58,11 @@ val app : ?at:string -> (string -> page option) -> t -> t
 (** How many bytes a body has at most, for all routes that say nothing about it themselves. Without it that is what the server says. *)
 val max_body : int -> t -> t
 
+(** Its own answers to what goes wrong: for its hosts these come before the [~on_error] of the whole server. The connection has what the paws have found
+    out until then, so a page for an error knows who is there; one whose body was refused comes before all paws. An address that there is not is then
+    in its log, too, with the headers of its paws. If the function fails itself, the server answers. *)
+val on_error : (Conn.t -> Request_error.t -> Http.response) -> t -> t
+
 (** All of them, in the order in which they were added. *)
 val routes : t -> route_info list
 
@@ -90,6 +95,9 @@ val handler : t -> Pipeline.t
 
 (** What it says of the body of such a request. Give it the endpoint once, as with {!handler}. *)
 val body : t -> Http.meth -> string -> Body.policy option
+
+(** What {!on_error} was given. *)
+val errors : t -> (Conn.t -> Request_error.t -> Http.response) option
 
 (** The routes that are there twice, one sentence for each. *)
 val conflicts : t -> string list

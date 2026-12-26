@@ -216,6 +216,27 @@ let%test_unit "what cannot be read of a body goes the way of all errors" =
   Hunt_unit.check "a form without a boundary" (Hunt_unit.contains (post "/" (sized "x" ^ "Content-Type: multipart/form-data\r\n") "x") {|"status":400|});
   Hunt_unit.check "the log knows which, and why" (List.map (fun (a : Access.t) -> (a.path, a.status, a.error <> None)) !log = [ ("/", 400, true); ("/s", 400, true); ("/", 400, true); ("/", 413, true) ])
 
+let%test_unit "an endpoint has answers of its own to what goes wrong, with what its paws have found out" =
+  Eio_main.run @@ fun env ->
+  let who = Assigns.key "who" and log = ref [] in
+  let own c what =
+    if Conn.path c = "/worse" then failwith "the page for it fails too";
+    Http.text ~status:(Request_error.status what) ("own " ^ Option.value (Conn.get c who) ~default:"nobody")
+  in
+  let ep = Endpoint.make ~name:"t" () |> Endpoint.on_error own |> Endpoint.max_body 5
+           |> Endpoint.use (fun c -> Conn.set_header (Conn.request_access_log (Conn.assign c who "ada") (fun a -> log := (a.path, a.status) :: !log)) "x-paw" "1")
+           |> Endpoint.get "/" (fun _ -> failwith "boom") |> Endpoint.get "/worse" (fun _ -> failwith "boom")
+           |> Endpoint.get "/file" (fun c -> Conn.send_file c ~path:"/is/not/there" ()) in
+  let ask ?(body = "") what = Support.exchange ~env (Support.dispatch env ep) (asks what ~headers:("Connection: close\r\n" ^ if body = "" then "" else sized body) ~body) in
+  let has name got parts = Hunt_unit.check name (List.for_all (Hunt_unit.contains got) parts) in
+  has "what is not there" (ask "GET /none") [ " 404 "; "own ada"; "x-paw: 1" ];
+  has "the wrong method" (ask "DELETE /") [ " 405 "; "own ada"; "GET, HEAD, OPTIONS" ];
+  has "what a handler raises" (ask "GET /") [ " 500 "; "own ada" ];
+  has "a file that is not there" (ask "GET /file") [ " 404 "; "own ada" ];
+  has "a body that no paw has seen" (ask "POST /" ~body:"123456") [ " 413 "; "own nobody" ];
+  has "a page for errors that fails" (ask "GET /worse") [ " 500 "; "Internal Server Error" ];
+  Hunt_unit.check "its log knows them" (List.rev !log = [ ("/none", 404); ("/", 405); ("/", 500); ("/file", 404); ("/worse", 500) ])
+
 let%test_unit "an answer can be made while the body is still read" =
   Eio_main.run @@ fun env ->
   let shout c = Conn.send_chunked c (fun emit -> let piece = Cstruct.create 1000 in

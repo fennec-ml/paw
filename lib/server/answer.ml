@@ -21,7 +21,7 @@ let send dispatch conn ~whole ~stream =
       match stream ~req ~resp ~sent what with
       | status, Answer_stream.Whole -> log status; true
       | status, Cut error -> log ?error status; false
-      | _, Nothing None -> respond dispatch conn (dispatch.on_error (No_route req)) ~whole; true
-      | _, Nothing (Some (e, backtrace)) -> respond dispatch ~error:(Access.failure e backtrace) conn (dispatch.on_error (Handler_exception (e, req))) ~whole; true
-      | _, Refused why -> respond dispatch ~error:why conn (dispatch.on_error (No_route req)) ~whole; true
+      | _, Nothing None -> respond dispatch conn (Dispatch.answer_to dispatch conn (No_route req)) ~whole; true
+      | _, Nothing (Some (e, backtrace)) -> respond dispatch ~error:(Access.failure e backtrace) conn (Dispatch.answer_to dispatch conn (Handler_exception (e, req))) ~whole; true
+      | _, Refused why -> respond dispatch ~error:why conn (Dispatch.answer_to dispatch conn (No_route req)) ~whole; true
       | exception e -> log resp.status; raise e (* the client is gone, which is how most event streams end *)))
