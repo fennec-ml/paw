@@ -53,7 +53,7 @@ val split_target : string -> string option * string * string
 
 type response = { status : int; headers : (string * string) list; body : string }
 
-(** With this [content_type], and with 200 unless there is another status. *)
+(** With this [content_type], unless one stands among the [headers], and with 200 unless there is another status. *)
 val respond : ?status:int -> ?headers:(string * string) list -> ?content_type:string -> string -> response
 
 (** Plain text. *)

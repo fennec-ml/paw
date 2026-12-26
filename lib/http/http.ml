@@ -80,7 +80,12 @@ let%test "a request has the one form of its path, and what the client wrote besi
 type response = { status : int; headers : (string * string) list; body : string }
 
 let respond ?(status = 200) ?(headers = []) ?(content_type = "text/plain; charset=utf-8") body =
-  { status; headers = ("content-type", content_type) :: headers; body }
+  (* one that stands among the headers is meant, and two would leave it to the browser which to believe *)
+  let headers = if headers <> [] && Headers.mem headers "content-type" then headers else ("content-type", content_type) :: headers in
+  { status; headers; body }
+let%test "what an answer is, it says once" =
+  (respond ~headers:[ ("Content-Type", "text/javascript") ] "x").headers = [ ("Content-Type", "text/javascript") ]
+  && (respond ~headers:[ ("x", "y") ] "x").headers = [ ("content-type", "text/plain; charset=utf-8"); ("x", "y") ]
 
 let text ?status ?headers s = respond ?status ?headers ~content_type:"text/plain; charset=utf-8" s
 let%test "text default 200"   = (text "hi").status = 200
