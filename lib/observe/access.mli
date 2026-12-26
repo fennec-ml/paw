@@ -6,7 +6,7 @@
 type t = {
   ts : float;  (** when it was over, in seconds since 1970 *)
   meth : string;
-  path : string;  (** without the query, which may have secrets in it *)
+  path : string;  (** without the query, which may have secrets in it, and as the [secret_paths] of {!Server.run} have it *)
   status : int;
   dur_us : int;  (** how long it took, in microseconds *)
   bytes : int;  (** that the body had on the wire, compressed as it was *)
@@ -15,7 +15,7 @@ type t = {
   error : string option;  (** what went wrong *)
   version : string;  (** ["HTTP/1.1"] *)
   host : string;  (** that was asked for, or [""] *)
-  referer : string option;  (** where the client says that it came from *)
+  referer : string option;  (** where the client says that it came from, without the query *)
   user_agent : string option;  (** what the client says that it is *)
 }
 

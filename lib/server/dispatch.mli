@@ -28,6 +28,7 @@ type t = {
   request_timeout : float;  (** in seconds, and for zero there is none *)
   on_error : Request_error.t -> Http.response;
   on_access : (Access.t -> unit) option;
+  secret_paths : Secret_paths.t;  (** what no log has *)
   drain : Drain.t;
 }
 

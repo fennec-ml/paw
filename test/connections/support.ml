@@ -23,7 +23,7 @@ let loopback = Eio.Net.Ipaddr.V4.loopback
 let dispatch ?(timeout = 5.) ?(request_timeout = 0.) ?(max_body = 8 * 1024 * 1024) ?(on_error = Request_error.as_text) ?on_access env endpoint : Dispatch.t =
   let endpoints = [ Dispatch.compile endpoint ] in
   { endpoints = (fun ~host:_ -> endpoints); max_body; clock = Eio.Stdenv.clock env; fs = Eio.Stdenv.fs env;
-    patience = Patience.seconds (Eio.Stdenv.mono_clock env) timeout; request_timeout; on_error; on_access; drain = Drain.create () }
+    patience = Patience.seconds (Eio.Stdenv.mono_clock env) timeout; request_timeout; on_error; on_access; secret_paths = Secret_paths.none; drain = Drain.create () }
 
 (* one that is served without a poller, where nothing rests *)
 let connection ?https ?proxied dispatch socket address = match Connection.serve dispatch ?https ?proxied socket address with Poller.Over -> () | Rest _ -> assert false

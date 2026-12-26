@@ -15,6 +15,7 @@ type t = {
   request_timeout : float;
   on_error : Request_error.t -> Http.response;
   on_access : (Access.t -> unit) option;
+  secret_paths : Secret_paths.t;
   drain : Drain.t;
 }
 
@@ -28,7 +29,7 @@ let answer_to t conn what =
     | exception exn ->
       let backtrace = Printexc.get_raw_backtrace () in
       Eio.Fiber.check ();
-      Setting.tell "the answer to an error of %s has failed: %s" (Conn.path conn) (Access.failure exn backtrace);
+      Setting.tell "the answer to an error of %s has failed: %s" (Secret_paths.hide t.secret_paths (Conn.path conn)) (Access.failure exn backtrace);
       t.on_error what)
 
 (* The access log tells a failure. Without one it is told here, so that none is silent. *)
@@ -36,7 +37,7 @@ let failed t conn (req : Http.request) error what =
   let resp = answer_to t conn what in
   (* some exceptions the app answers as a refusal, a 404 or 403: these are no failures *)
   let error = if resp.status >= 500 then Some error else None in
-  if Conn.access_sink conn = None && t.on_access = None then Option.iter (Setting.tell "%s %s: %s" (Http.string_of_meth req.meth) req.path) error;
+  if Conn.access_sink conn = None && t.on_access = None then Option.iter (Setting.tell "%s %s: %s" (Http.string_of_meth req.meth) (Secret_paths.hide t.secret_paths req.path)) error;
   Conn.fail conn ?error resp
 
 let refused t conn (req : Http.request) status why = Conn.fail conn ~error:why (answer_to t conn (Refused (status, req)))
@@ -64,7 +65,7 @@ let%fixture status_of c = match Conn.resp c with Some r -> r.Http.status | None 
 let%fixture run_at_root ?(timeout = 1.0) ?(on_error = Request_error.as_text) env handler =
   let t =
     { endpoints = (fun ~host:_ -> []); max_body = 0; clock = Eio.Stdenv.clock env; fs = Eio.Stdenv.fs env; patience = Patience.none; request_timeout = timeout;
-      on_error; on_access = None; drain = Drain.create () }
+      on_error; on_access = None; secret_paths = Secret_paths.none; drain = Drain.create () }
   in
   run t handler (Conn.make (Http.make_request ~meth:GET ~path:"/" ()))
 
@@ -162,13 +163,13 @@ let log t ?meth ?error conn ~status ~bytes =
     let meth = match meth with Some meth -> meth | None -> Http.string_of_meth req.meth in
     let error = match error with Some _ -> error | None -> Conn.error conn in
     tell t ?sink
-      (Access.make ~meth ~path:req.path ~status ~dur_us:(Conn.elapsed_us conn) ~bytes ~ip:(Conn.remote_ip conn) ~req_id:(Request_id.current conn) ~error
-         ~version:req.version ~host:req.host ~referer:(Headers.get req.headers "referer") ~user_agent:(Headers.get req.headers "user-agent") ())
+      (Access.make ~meth ~path:(Secret_paths.hide t.secret_paths req.path) ~status ~dur_us:(Conn.elapsed_us conn) ~bytes ~ip:(Conn.remote_ip conn) ~req_id:(Request_id.current conn) ~error
+         ~version:req.version ~host:req.host ~referer:(Option.map (Secret_paths.hide_url t.secret_paths) (Headers.get req.headers "referer")) ~user_agent:(Headers.get req.headers "user-agent") ())
 
 let log_nobody t ~remote_ip ~status ~bytes why =
   if t.on_access <> None then tell t (Access.make ~meth:"" ~path:"" ~status ~dur_us:0 ~bytes ~ip:remote_ip ~error:(Some why) ())
 
 let websocket_failed t conn exn backtrace =
   let error = Access.failure exn backtrace in
-  if t.on_access = None && Conn.access_sink conn = None then Setting.tell "WS %s: %s" (Conn.path conn) error
+  if t.on_access = None && Conn.access_sink conn = None then Setting.tell "WS %s: %s" (Secret_paths.hide t.secret_paths (Conn.path conn)) error
   else log t conn ~meth:"WS" ~error ~status:500 ~bytes:0

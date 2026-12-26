@@ -97,8 +97,9 @@ let plain_door ~dev where plan https =
       None)
 
 let run ?(timeout = 30.) ?(request_timeout = 0.) ?(grace = 10.) ?(max_conns = 10_000) ?(max_body = 8 * 1024 * 1024) ?(held = []) ?proxied ?parallelism ?dev ?https
-    ?(on_error = Request_error.as_text) ?on_access ?(on_listen = fun (_ : Places.listening) -> ()) ?(on_stop = ignore) ~env router =
+    ?(on_error = Request_error.as_text) ?on_access ?(secret_paths = []) ?(on_listen = fun (_ : Places.listening) -> ()) ?(on_stop = ignore) ~env router =
   Atomic.set of_eio (Some env);
+  let secret_paths = Secret_paths.of_patterns secret_paths in
   let dev = match dev with Some dev -> dev | None -> Setting.is_dev () in
   Secret.check (); (* one that is missing ends the server here, and not the first request that needs it *)
   let proxied = match proxied with Some it -> Ok it | None -> Result.map (Option.value ~default:false) (Setting.switch (Setting.name "PROXY_PROTOCOL")) in
@@ -111,7 +112,7 @@ let run ?(timeout = 30.) ?(request_timeout = 0.) ?(grace = 10.) ?(max_conns = 10
     let answering ?https endpoints =
       let dispatch =
         { Dispatch.endpoints; max_body; clock; fs = Eio.Stdenv.fs env; patience = Patience.seconds (Eio.Stdenv.mono_clock env) timeout; request_timeout;
-          on_error; on_access; drain }
+          on_error; on_access; secret_paths; drain }
       in
       Connection.serve dispatch ?https ~proxied
     in
@@ -237,7 +238,7 @@ let%test "shutdown: a connection accepted before the signal whose request arrive
 let%fixture this_machine = Eio.Net.Ipaddr.V4.loopback
 
 (* runs [test] beside a server for this endpoint, and ends it *)
-let%fixture beside_server ?host ?timeout ?max_conns ?on_access endpoint test =
+let%fixture beside_server ?host ?timeout ?max_conns ?on_access ?secret_paths endpoint test =
   let port = free_port () in
   at ?host port @@ fun () ->
   Eio_main.run @@ fun env ->
@@ -245,7 +246,7 @@ let%fixture beside_server ?host ?timeout ?max_conns ?on_access endpoint test =
   let router = Result.get_ok (Host_router.build [ ("t", [ "*" ], endpoint) ]) in
   let connect ~sw address = Eio.Net.connect ~sw (Eio.Stdenv.net env) (`Tcp (address, port)) in
   Eio.Switch.run @@ fun sw ->
-  Eio.Fiber.fork ~sw (fun () -> ignore (run ?timeout ?max_conns ?on_access ~dev:false ~parallelism:1 ~on_listen:(fun _ -> Eio.Promise.resolve ready ()) ~env router));
+  Eio.Fiber.fork ~sw (fun () -> ignore (run ?timeout ?max_conns ?on_access ?secret_paths ~dev:false ~parallelism:1 ~on_listen:(fun _ -> Eio.Promise.resolve ready ()) ~env router));
   Eio.Promise.await listening;
   Fun.protect ~finally:(fun () -> Unix.kill (Unix.getpid ()) Sys.sigterm) (fun () -> test ~clock ~connect)
 
@@ -321,6 +322,19 @@ let%test_unit "websockets that break off without a word give their places back, 
   Hunt_unit.check "each is closed once" (!closed = 6);
   Hunt_unit.check "the failure is told"
     (List.exists (fun (a : Access.t) -> a.meth = "WS" && a.path = "/ws" && a.status = 500 && match a.error with Some e -> contains e "no such room" | None -> false) !log)
+
+let%test_unit "what is secret in an address is in no log" =
+  let log = ref [] in
+  let endpoint = Endpoint.make ~name:"t" ~hosts:[ "*" ] () |> Endpoint.get "/invite/:token" (fun c -> Conn.text c "come in") in
+  let test ~clock ~connect =
+    Eio.Switch.run (fun sw ->
+        let c = connect ~sw this_machine in
+        Eio.Flow.copy_string "GET /invite/8f1c?x=1 HTTP/1.1\r\nHost: x\r\nReferer: http://x/invite/8f1c?y=8f1c\r\nConnection: close\r\n\r\n" c;
+        ignore (Eio.Buf_read.take_all (Eio.Buf_read.of_flow c ~max_size:65536)));
+    while !log = [] do Eio.Time.sleep clock 0.001 done
+  in
+  beside_server ~secret_paths:[ "/invite/:token" ] ~on_access:(fun a -> log := (a.path, a.referer) :: !log) endpoint test;
+  Hunt_unit.check "hidden" (!log = [ ("/invite/:token", Some "http://x/invite/:token") ])
 
 let%test "dev: a connection made while no server runs waits in the inherited socket and is answered by the next server" =
   let port = free_port () in
