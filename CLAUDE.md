@@ -8,7 +8,7 @@ dune build @default @runtest             # everything, about a minute; green bef
 dune build @lib/runtest                  # the tests in the code, a few seconds
 dune build @test/connections/runtest     # one of the other parts
 dune build @doc                          # the documentation, in _build/default/_doc/_html, where a reference to nothing is an error
-dune exec --release bench/bench.exe      # what a request costs without a socket
+dune exec --release --workspace release.workspace bench/bench.exe      # what a request costs without a socket
 ```
 
 Compare a benchmark only with another run on the same machine, a moment before or after.

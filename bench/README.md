@@ -3,7 +3,7 @@
 What paw itself does with a request, without a socket, so that the numbers are nearly the same each time:
 
 ```sh
-dune exec --release bench/bench.exe
+dune exec --release --workspace release.workspace bench/bench.exe
 ```
 
 It prints the time for each step and how many bytes it allocates. The bytes count as much as the time: all cores stop together when one of them has to tidy up. Compare only

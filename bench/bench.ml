@@ -1,7 +1,7 @@
 (* What Paw itself takes for a request, without sockets: the time, and how much memory it asks for. The second one matters as much, as
    all domains stop for the collection of what is thrown away.
 
-   dune exec --release ./bench/bench.exe *)
+   dune exec --release --workspace release.workspace bench/bench.exe *)
 
 module H = Paw.Http
 

@@ -42,7 +42,7 @@ trap 'exit 130' INT TERM
 
 build() {
   case $1 in
-    paw) (cd "$root" && dune build --release ./bench/stacks/paw/server.exe) ;;
+    paw) (cd "$root" && dune build --release --workspace release.workspace ./bench/stacks/paw/server.exe) ;;
     go) (cd go && go build -o server .) ;;
     rust) (cd rust && cargo build --release -q) ;;
     node) (cd node && npm install --silent --no-audit --no-fund >/dev/null) ;;
