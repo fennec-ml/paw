@@ -4,7 +4,7 @@ type t
 
 val none : t
 
-(** [of_patterns ["/invite/:token"; "/teams/*/join/:token"]]: a part with a name is the secret, and [*] is any part that may be read.
+(** [of_patterns ["/invite/:token"; "/teams/*/join/:token"]]: a part with a name is the secret, and [*] is any part that may be read, or at the end all of the rest.
     @raise Invalid_argument for one that does not begin with [/] *)
 val of_patterns : string list -> t
 

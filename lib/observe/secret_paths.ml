@@ -13,7 +13,7 @@ let is_secret part = String.length part > 1 && part.[0] = ':'
 
 let rec fits pattern parts =
   match (pattern, parts) with
-  | [], ([] | [ "" ]) -> true
+  | [], ([] | [ "" ]) | [ "*" ], _ :: _ -> true
   | asked :: pattern, part :: parts -> (asked = "*" || is_secret asked || asked = part) && fits pattern parts
   | _ -> false
 
@@ -39,8 +39,9 @@ let hide_url t url =
     | _ -> url
 
 let%test "the parts with a name are hidden, and only where all others are the same" =
-  let hide = hide (of_patterns [ "/invite/:token"; "/teams/*/join/:token" ]) in
+  let hide = hide (of_patterns [ "/invite/:token"; "/teams/*/join/:token"; "/shared/:token/*" ]) in
   hide "/invite/8f1c" = "/invite/:token" && hide "/invite/8f1c/" = "/invite/:token/" && hide "/teams/7/join/x" = "/teams/7/join/:token"
+  && hide "/shared/8f1c/a/b.pdf" = "/shared/:token/a/b.pdf"
   && List.for_all (fun path -> hide path = path) [ "/"; "/invite"; "/invite/"; "/invite/a/b"; "/teams/7"; "/orders/8f1c" ]
 
 let%test "an address that somebody came from has no query in a log" =
