@@ -30,7 +30,9 @@ let is_dev_for ~said ~testing ~backend ~program =
   match said with
   | Some "production" -> false
   | Some "development" -> true
-  | Some _ | None -> testing || backend <> Sys.Native || List.mem "_build" (String.split_on_char '/' program)
+  (* taken for silence, "staging" could show the mailbox of development to everybody *)
+  | Some other -> invalid_arg (Printf.sprintf "%s is %S, and it can be production or development" (name "ENV") other)
+  | None -> testing || backend <> Sys.Native || List.mem "_build" (String.split_on_char '/' program)
 
 let%fixture dev ?said ?(testing = false) ?(backend = Sys.Native) program = is_dev_for ~said ~testing ~backend ~program
 let%test "a program that was put somewhere is in production" = not (dev "/usr/local/bin/shop")
@@ -39,7 +41,9 @@ let%test "a folder that is only called similarly says nothing" = not (dev "/srv/
 let%test "bytecode is in development" = dev ~backend:Sys.Bytecode "/usr/local/bin/shop"
 let%test "and so are tests" = dev ~testing:true "/usr/local/bin/shop"
 let%test "what is said counts, in both ways" = dev ~said:"development" "/usr/local/bin/shop" && not (dev ~said:"production" ~testing:true "/x/_build/shop.exe")
-let%test "another word says nothing" = not (dev ~said:"staging" "/usr/local/bin/shop")
+let%test "another word is told, wherever the program lies" =
+  let refused program = match dev ~said:"staging" program with _ -> false | exception Invalid_argument why -> why = {|PAW_ENV is "staging", and it can be production or development|} in
+  as_ "paw" [] (fun () -> refused "/usr/local/bin/shop" && refused "/x/_build/shop.exe")
 
 (* once: who asks for each request should not pay for it *)
 let is_dev () = is_dev_for ~said:(get "ENV") ~testing:(read "HUNT_RUNNING" <> None) ~backend:Sys.backend_type ~program:Sys.executable_name

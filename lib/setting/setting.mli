@@ -4,7 +4,8 @@
 
 (** {1 Development and production} *)
 
-(** Whether this process is for the person who works on it. [PAW_ENV] says so with [development] or [production]. Without it a
+(** Whether this process is for the person who works on it. [PAW_ENV] says so with [development] or [production], and with another word in it
+    the program does not begin. Without it a
     program in development is one that still lies where dune has built it (in [_build], as with [dune exec]), one in bytecode, and one
     that runs tests. Then it listens for this machine only, at port 4000, and needs no secret.
     {[ let level = if Paw.Setting.is_dev () then Logs.Debug else Logs.Info ]} *)

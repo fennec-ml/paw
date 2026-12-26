@@ -25,7 +25,7 @@ All of them come from the environment, so that a program has none of them in it:
 {t
 | variable | | without it |
 |---|---|---|
-| [PAW_ENV] | [production] or [development] | see above |
+| [PAW_ENV] | [production] or [development], and no other word | see above |
 | [PAW_SECRET] | What cookies and tokens are signed with, 16 bytes or more: [openssl rand -hex 32]. | an error in production, if something needs it |
 | [PAW_SECRET_BEFORE] | What it was before, so that changing it signs out nobody. | |
 | [PAW_PORT] | The port. | [PORT], or else 80, 443 with certificates, 4000 in development |
