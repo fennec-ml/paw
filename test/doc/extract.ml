@@ -42,4 +42,5 @@ let print path =
 let () =
   match List.tl (Array.to_list Sys.argv) with
   | [ "--first"; path ] -> print_string (snd (List.hd (of_ocaml path)))
-  | paths -> List.iter print paths
+  (* dune's own copies of them, already read by a ppx, are among the files *)
+  | paths -> List.iter print (List.filter (fun path -> not (Filename.check_suffix path ".pp.mli")) paths)

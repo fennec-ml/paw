@@ -14,6 +14,10 @@ let format epoch =
   Printf.sprintf "%s, %02d %s %04d %02d:%02d:%02d GMT" days.(tm.Unix.tm_wday) tm.Unix.tm_mday
     months.(tm.Unix.tm_mon) (tm.Unix.tm_year + 1900) tm.Unix.tm_hour tm.Unix.tm_min tm.Unix.tm_sec
 
+let%test "format RFC example"   = format 784_111_777.0 = "Sun, 06 Nov 1994 08:49:37 GMT"
+let%test "format epoch 0"       = format 0.0 = "Thu, 01 Jan 1970 00:00:00 GMT"
+let%test "format length 29"     = String.length (format 1_700_000_000.0) = 29
+
 (* Every answer has the date, which is another one only once in a second. Two domains that find an old one both write the same. *)
 let date_cache = Atomic.make (min_int, "")
 
@@ -25,6 +29,9 @@ let format_cached epoch =
     let s = format epoch in
     Atomic.set date_cache (sec, s);
     s
+
+let%test "format_cached matches format (same second)" = format_cached 1_700_000_001.4 = format 1_700_000_001.4
+let%test "format_cached truncates to the second" = format_cached 1_700_000_042.0 = format 1_700_000_042.9
 
 let to_epoch ~year ~mon ~day ~hour ~min ~sec =
   if mon < 0 || mon > 11 || day < 1 || day > 31 || hour > 23 || min > 59 || sec > 60 then None
@@ -73,3 +80,19 @@ let parse s =
   match parse_imf s with
   | Some t -> Some t
   | None -> ( match parse_rfc850 s with Some t -> Some t | None -> parse_asctime s)
+
+let%test "parse IMF"            = parse "Sun, 06 Nov 1994 08:49:37 GMT" = Some 784_111_777.0
+let%test "parse asctime"        = parse "Sun Nov  6 08:49:37 1994" = Some 784_111_777.0
+let%test "parse rfc850"         = parse "Sunday, 06-Nov-94 08:49:37 GMT" = Some 784_111_777.0
+let%test "parse epoch"          = parse "Thu, 01 Jan 1970 00:00:00 GMT" = Some 0.0
+let%test "parse garbage"        = parse "not a date" = None
+let%test "parse empty"          = parse "" = None
+let%test "parse partial"        = parse "Sun, 06 Nov" = None
+let%test "parse bad month"      = parse "Sun, 06 Xyz 1994 08:49:37 GMT" = None
+let%test "parse ws tolerant"    = parse "  Sun, 06 Nov 1994 08:49:37 GMT  " = Some 784_111_777.0
+let%test "rt 0"                 = parse (format 0.0) = Some 0.0
+let%test "rt 1"                 = parse (format 1.0) = Some 1.0
+let%test "rt 784111777"         = parse (format 784_111_777.0) = Some 784_111_777.0
+let%test "rt 1700000000"        = parse (format 1_700_000_000.0) = Some 1_700_000_000.0
+let%test "rt 2000000000"        = parse (format 2_000_000_000.0) = Some 2_000_000_000.0
+let%test "fractional truncates" = parse (format 100.9) = Some 100.0

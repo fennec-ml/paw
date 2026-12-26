@@ -11,3 +11,8 @@ let is_chosen variable =
 let enlarge () =
   let now = Gc.get () in
   if now.minor_heap_size < words && not (is_chosen "OCAMLRUNPARAM" || is_chosen "CAMLRUNPARAM") then Gc.set { now with minor_heap_size = words }
+
+let%test "a server domain allocates into a 1M-word minor heap once it has sized it, on every domain" =
+  Unix.putenv "OCAMLRUNPARAM" "";
+  let sized () = enlarge (); (Gc.get ()).Gc.minor_heap_size in
+  sized () >= words && Domain.join (Domain.spawn sized) >= words

@@ -16,19 +16,6 @@
 (maintainers "Anonyfox")
 
 (package
- (name paw-path)
- (synopsis "What the path of a URL says, read the same on a server and in a browser")
- (description
-  "The paths of Paw, a web server, without the server: taking a path apart, putting names into it, bringing it into the one form it has, and patterns such as /tags/:tag. It is plain OCaml without any dependency, so a page compiled with js_of_ocaml reads a path exactly as its server does.")
- (license MIT)
- (documentation https://ocaml.org/p/paw-path/latest/doc)
- (tags
-  ("org:fennec-ml" url path router web js_of_ocaml))
- (depends
-  (ocaml
-   (>= 5.2))))
-
-(package
  (name paw)
  (synopsis "Fast web server: HTTP/1.1, HTTP/2, websockets, automatic HTTPS, on all cores")
  (description
@@ -75,10 +62,12 @@
    (>= 0.2.0))
   (optint
    (>= 0.3.0))
-  (paw-path
-   (= :version))
   (ptime
    (>= 1.2.0))
+  (ppxlib
+   (and
+    (>= 0.36.0)
+    :build))
   (x509
    (>= 1.2.0))
   (zarith
@@ -87,5 +76,5 @@
    (>= 0.8))
   (hunt
    (and
-    (>= 0.1.3)
+    (>= 0.1.4)
     :with-test))))

@@ -41,6 +41,28 @@ let token ?secret ?(valid_for = 3600.) c =
   let payload = Printf.sprintf "%s|%.0f" masked (now () +. valid_for) in
   payload ^ "." ^ Token.to_url (Token.mac ~secret payload)
 
+let%fixture req ?(meth = Http.GET) ?(headers = []) ?(body = "") path =
+  Http.make_request ~meth ~path ~headers ~body ()
+
+let%fixture app_secret = "app-signing-secret"
+let%fixture sess_secret = "session-signing-secret"
+let%fixture with_session () = Session.make ~secret:sess_secret () (Conn.make (req "/"))
+
+let%test "tokens non-empty" =
+  let c = with_session () in
+  let t1 = token ~secret:app_secret c in
+  t1 <> ""
+
+let%test "each render masks differently" =
+  let c = with_session () in
+  let t1 = token ~secret:app_secret c in
+  let t2 = token ~secret:app_secret c in
+  t1 <> t2
+
+let%test "token raises without session" =
+  let no_sess () = Conn.make (req "/") in
+  (try ignore (token ~secret:app_secret (no_sess ())); false with Failure _ -> true)
+
 let token_opt ?valid_for c = if Conn.get c secret_key <> None && Session.active c then Some (token ?valid_for c) else None
 
 let verify ~secret c tok =
@@ -66,6 +88,42 @@ let verify ~secret c tok =
           | _, None -> Wrong_session
           | _ -> Invalid)))
 
+let%test "fresh token is Ok" =
+  let c = with_session () in
+  let t1 = token ~secret:app_secret c in
+  verify ~secret:app_secret c t1 = Ok
+
+let%test "other masked token also Ok" =
+  let c = with_session () in
+  let _t1 = token ~secret:app_secret c in
+  let t2 = token ~secret:app_secret c in
+  verify ~secret:app_secret c t2 = Ok
+
+let%test "wrong app secret -> Invalid" =
+  let c = with_session () in
+  let t1 = token ~secret:app_secret c in
+  verify ~secret:"other" c t1 = Invalid
+
+let%test "tampered token -> Invalid" =
+  let c = with_session () in
+  let t1 = token ~secret:app_secret c in
+  verify ~secret:app_secret c (t1 ^ "AA") = Invalid
+
+let%test "garbage -> Invalid" =
+  let c = with_session () in
+  verify ~secret:app_secret c "no-dot" = Invalid
+
+let%test "other session -> Wrong_session" =
+  let c = with_session () in
+  let t1 = token ~secret:app_secret c in
+  let other = with_session () in
+  verify ~secret:app_secret other t1 = Wrong_session
+
+let%test "past-expiry -> Expired" =
+  let c = with_session () in
+  let expired = token ~secret:app_secret ~valid_for:(-1.0) c in
+  verify ~secret:app_secret c expired = Expired
+
 let make ?secret ?(field = "_csrf_token") ?(header = "x-csrf-token") ?(safe = [ "GET"; "HEAD"; "OPTIONS" ]) () : Pipeline.t =
   let key =
     match secret with
@@ -89,3 +147,109 @@ let make ?secret ?(field = "_csrf_token") ?(header = "x-csrf-token") ?(safe = [ 
     match submitted with
     | Some tok when verify ~secret:keys.now c tok = Ok || Option.fold keys.before ~none:false ~some:(fun secret -> verify ~secret c tok = Ok) -> c
     | _ -> Conn.text ~status:403 c "CSRF token invalid or missing"
+
+let%test "weak secret rejected" =
+  (match (try Some (make ~secret:"short" ()) with Invalid_argument _ -> None) with Some _ -> false | None -> true)
+
+let%test "make raises without session" =
+  let no_sess () = Conn.make (req "/") in
+  (try ignore (make ~secret:app_secret () (no_sess ())); false with Failure _ -> true)
+
+let%test_unit "GET is not gated" =
+  let g = with_session () in
+  let _tok = token ~secret:app_secret g in
+  let g = Conn.text g "form" in
+  let cookie =
+    match
+      Headers.get_all
+        (Conn.apply_before_send g (Option.value (Conn.resp g) ~default:(Http.text ""))).Http.headers
+        "set-cookie"
+    with
+    | s :: _ -> ( match String.index_opt s ';' with Some i -> String.sub s 0 i | None -> s)
+    | [] -> ""
+  in
+  let mk ?(meth = Http.GET) ?(headers = []) ?(body = "") () =
+    Session.make ~secret:sess_secret () (Conn.make (req ~meth ~headers:(("Cookie", cookie) :: headers) ~body "/"))
+  in
+  let csrf = make ~secret:app_secret () in
+  Hunt_unit.check "GET not gated" (not (Conn.answered (csrf (mk ~meth:Http.GET ()))))
+
+let%test_unit "POST with valid header passes" =
+  let g = with_session () in
+  let tok = token ~secret:app_secret g in
+  let g = Conn.text g "form" in
+  let cookie =
+    match
+      Headers.get_all
+        (Conn.apply_before_send g (Option.value (Conn.resp g) ~default:(Http.text ""))).Http.headers
+        "set-cookie"
+    with
+    | s :: _ -> ( match String.index_opt s ';' with Some i -> String.sub s 0 i | None -> s)
+    | [] -> ""
+  in
+  let mk ?(meth = Http.POST) ?(headers = []) ?(body = "") () =
+    Session.make ~secret:sess_secret () (Conn.make (req ~meth ~headers:(("Cookie", cookie) :: headers) ~body "/"))
+  in
+  let csrf = make ~secret:app_secret () in
+  Hunt_unit.check "POST header passes" (not (Conn.answered (csrf (mk ~headers:[ ("x-csrf-token", tok) ] ()))))
+
+let%test_unit "POST with valid body token passes" =
+  let g = with_session () in
+  let tok = token ~secret:app_secret g in
+  let g = Conn.text g "form" in
+  let cookie =
+    match
+      Headers.get_all
+        (Conn.apply_before_send g (Option.value (Conn.resp g) ~default:(Http.text ""))).Http.headers
+        "set-cookie"
+    with
+    | s :: _ -> ( match String.index_opt s ';' with Some i -> String.sub s 0 i | None -> s)
+    | [] -> ""
+  in
+  let mk ?(meth = Http.POST) ?(headers = []) ?(body = "") () =
+    Session.make ~secret:sess_secret () (Conn.make (req ~meth ~headers:(("Cookie", cookie) :: headers) ~body "/"))
+  in
+  let csrf = make ~secret:app_secret () in
+  let body = "_csrf_token=" ^ tok in
+  Hunt_unit.check "POST body passes"
+    (not (Conn.answered (csrf (mk ~headers:[ ("content-type", "application/x-www-form-urlencoded") ] ~body ()))))
+
+let%test_unit "POST with no token -> 403" =
+  let g = with_session () in
+  let _tok = token ~secret:app_secret g in
+  let g = Conn.text g "form" in
+  let cookie =
+    match
+      Headers.get_all
+        (Conn.apply_before_send g (Option.value (Conn.resp g) ~default:(Http.text ""))).Http.headers
+        "set-cookie"
+    with
+    | s :: _ -> ( match String.index_opt s ';' with Some i -> String.sub s 0 i | None -> s)
+    | [] -> ""
+  in
+  let mk ?(meth = Http.POST) ?(headers = []) ?(body = "") () =
+    Session.make ~secret:sess_secret () (Conn.make (req ~meth ~headers:(("Cookie", cookie) :: headers) ~body "/"))
+  in
+  let csrf = make ~secret:app_secret () in
+  Hunt_unit.check "no token -> 403"
+    ((match Conn.resp (csrf (mk ())) with Some r -> r.Http.status | None -> 0) = 403)
+
+let%test_unit "POST with bad token -> 403" =
+  let g = with_session () in
+  let _tok = token ~secret:app_secret g in
+  let g = Conn.text g "form" in
+  let cookie =
+    match
+      Headers.get_all
+        (Conn.apply_before_send g (Option.value (Conn.resp g) ~default:(Http.text ""))).Http.headers
+        "set-cookie"
+    with
+    | s :: _ -> ( match String.index_opt s ';' with Some i -> String.sub s 0 i | None -> s)
+    | [] -> ""
+  in
+  let mk ?(meth = Http.POST) ?(headers = []) ?(body = "") () =
+    Session.make ~secret:sess_secret () (Conn.make (req ~meth ~headers:(("Cookie", cookie) :: headers) ~body "/"))
+  in
+  let csrf = make ~secret:app_secret () in
+  Hunt_unit.check "bad token -> 403"
+    ((match Conn.resp (csrf (mk ~headers:[ ("x-csrf-token", "wrong") ] ())) with Some r -> r.Http.status | None -> 0) = 403)

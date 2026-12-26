@@ -7,6 +7,13 @@ let owner () = Atomic.get whose
 let name what = String.uppercase_ascii (owner ()) ^ "_" ^ what
 let read name = match Sys.getenv_opt name with Some "" -> None | set -> set
 let get what = read (name what)
+(* the name is that of the whole process *)
+let%fixture as_ name vars test =
+  let before = owner () in
+  belongs_to name;
+  Fun.protect ~finally:(fun () -> belongs_to before) (fun () -> Hunt_unit.with_env vars test)
+
+let%test "a framework has its own names" = as_ "acme" [ ("ACME_PORT", "8080"); ("PAW_PORT", "1") ] (fun () -> name "PORT" = "ACME_PORT" && get "PORT" = Some "8080")
 
 let switch what =
   match get what with
@@ -15,11 +22,24 @@ let switch what =
   | Some ("0" | "off" | "false" | "no") -> Ok (Some false)
   | Some other -> Error (Printf.sprintf "%s is %S, and it can be 1 or 0" (name what) other)
 
+let%test "an empty one says nothing" = as_ "paw" [ ("PAW_TRIED", "") ] (fun () -> get "TRIED" = None && switch "TRIED" = Ok None)
+let%test "on and off" = List.for_all (fun (word, is) -> as_ "paw" [ ("PAW_TRIED", word) ] (fun () -> switch "TRIED" = Ok (Some is))) [ ("1", true); ("yes", true); ("0", false); ("off", false) ]
+let%test "a word that is neither is told" = as_ "paw" [ ("PAW_TRIED", "maybe") ] (fun () -> switch "TRIED" = Error {|PAW_TRIED is "maybe", and it can be 1 or 0|})
+
 let is_dev_for ~said ~testing ~backend ~program =
   match said with
   | Some "production" -> false
   | Some "development" -> true
   | Some _ | None -> testing || backend <> Sys.Native || List.mem "_build" (String.split_on_char '/' program)
+
+let%fixture dev ?said ?(testing = false) ?(backend = Sys.Native) program = is_dev_for ~said ~testing ~backend ~program
+let%test "a program that was put somewhere is in production" = not (dev "/usr/local/bin/shop")
+let%test "one that lies where dune built it is in development" = dev "/home/me/shop/_build/default/bin/shop.exe"
+let%test "a folder that is only called similarly says nothing" = not (dev "/srv/my_build/shop")
+let%test "bytecode is in development" = dev ~backend:Sys.Bytecode "/usr/local/bin/shop"
+let%test "and so are tests" = dev ~testing:true "/usr/local/bin/shop"
+let%test "what is said counts, in both ways" = dev ~said:"development" "/usr/local/bin/shop" && not (dev ~said:"production" ~testing:true "/x/_build/shop.exe")
+let%test "another word says nothing" = not (dev ~said:"staging" "/usr/local/bin/shop")
 
 (* once: who asks for each request should not pay for it *)
 let is_dev () = is_dev_for ~said:(get "ENV") ~testing:(read "HUNT_RUNNING" <> None) ~backend:Sys.backend_type ~program:Sys.executable_name

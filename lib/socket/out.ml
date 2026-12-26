@@ -58,3 +58,15 @@ let string t text =
 let rec with_room t write =
   let until = write t.buffer t.len in
   if until >= 0 then t.len <- until else begin make_room t (-until); with_room t write end
+
+let%test "all goes out in its order, whether it is short or long" =
+  let sent = Buffer.create 1000 and expected = Buffer.create 1000 in
+  let out = make (fun buffer ~len text -> Buffer.add_subbytes sent buffer 0 len; Buffer.add_string sent text) in
+  let put text = string out text; Buffer.add_string expected text in
+  List.iter (fun n -> put (String.init n (fun i -> Char.chr (97 + ((i + n) mod 26))))) [ 3; 0; 15_000; 5_000; 31_000; 100_000; 1; 32_768; 7 ];
+  Hunt_unit.check "the last waits" (pending out = 7);
+  flush out;
+  rest out;
+  put "again";
+  flush out;
+  pending out = 0 && Buffer.contents sent = Buffer.contents expected

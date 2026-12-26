@@ -7,4 +7,4 @@ The first release. Paw was the web server inside of the framework Fennec, and is
 - Certificates of Let's Encrypt that are ordered and renewed by themselves, also for wildcards and for the domains of customers, or your own.
 - Middleware for sessions, forms, passwords, tokens, limits, files, logs, metrics and what else a server needs.
 - A client for HTTP and websockets.
-- `paw-path`, a package of its own for programs that have no server, as pages in a browser: what a path says, and patterns such as `/tags/:tag`.
+- `Path` and `Pattern` for whoever reads paths, too: what a path says, and patterns such as `/tags/:tag`.

@@ -1,5 +1,5 @@
 (* Certificates that are ordered while a server runs: real servers, each a process of its own, on a machine that has nothing yet, with
-   an authority that is made up (see authority.ml). What takes days is tested beside the code, in test/unit/test_certificates.ml. *)
+   an authority that is made up (see authority.ml). What takes days is in test/connections/test_certificates.ml, on a clock of its own. *)
 
 let failed = ref false
 let check what ok = Printf.printf "%s %s\n%!" (if ok then "  ok  " else "FAILED") what; if not ok then failed := true

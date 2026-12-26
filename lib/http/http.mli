@@ -20,7 +20,7 @@ type request = {
   meth : meth;
   path : string;
       (** the one form of its path, without the query: rules, routes, files and the log all go by this one. However a client writes it,
-          [//admin/./users/%35/] is ["/admin/users/5"] here. See {!Paw_path.plain}. *)
+          [//admin/./users/%35/] is ["/admin/users/5"] here. See {!Path.plain}. *)
   raw_path : string;  (** as the client wrote it, for whoever has to check a signature over it *)
   query_string : string;  (** what follows the question mark, still encoded *)
   headers : (string * string) list;

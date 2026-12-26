@@ -5,25 +5,6 @@ open Paw
 
 let path = "/admin/users/5"
 
-let check what ok = if not ok then (print_endline ("FAILED " ^ what); exit 1)
-
-let () =
-  let is written plain = check (Printf.sprintf "%S is %S" written plain) (Paw_path.plain written = plain) in
-  List.iter (fun path -> is path path) [ "/"; "/a"; "/a/b.html"; "/..."; "/.well-known/x"; "/a..b/.c"; "/a;v=1,2/b@c:d"; "/it's/(a)/~b!$&*+=" ];
-  is "" "/"; is "a" "/a"; is "*" "/*"; is "//" "/"; is "/." "/"; is "/a/.." "/"; is "/../.." "/"; is "/a/b/" "/a/b"; is "/a/%2E%2E/b" "/b"; is "/a/%2e./b" "/b";
-  is "/gr\195\188n/a b" "/gr%C3%BCn/a%20b"; is "/gr%c3%bcn" "/gr%C3%BCn"; is "/%7Ea%27" "/~a'"; is "/a%2fb" "/a%2Fb"; is "/a%2F..%2Fb" "/a%2F..%2Fb"; is "/%252e%252e" "/%252e%252e";
-  is "/100%" "/100%25"; is "/%zz%4" "/%25zz%254"; is "/a?b#c" "/a%3Fb%23c"; is "/a%00b" "/a%00b"; is "/a\\b" "/a%5Cb"; is "/a+b" "/a+b"; is "/%ff" "/%FF";
-  let signs = "//..%%2eEfF05aZ \000\195\188;:?" in
-  for _ = 1 to 50_000 do
-    let written = String.init (Random.int 12) (fun _ -> signs.[Random.int (String.length signs)]) in
-    let plain = Paw_path.plain written in
-    check (Printf.sprintf "%S stays what it is" plain) (if String.contains plain '%' then Paw_path.plain plain = plain else Paw_path.plain plain == plain);
-    check (Printf.sprintf "%S has no steps and nothing empty" plain)
-      (plain = "/" || (match String.split_on_char '/' plain with "" :: names -> List.for_all (fun name -> not (List.mem (Paw_path.decode name) [ ""; "."; ".." ])) names | _ -> false))
-  done;
-  check "a base ends where a name does" Paw_path.(covers "/" "/a" && covers "/a" "/a" && covers "/a" "/a/b" && (not (covers "/a" "/ab")) && not (covers "/a/b" "/a"));
-  check "what is escaped is read again" (List.for_all (fun s -> Paw_path.(decode (encode s)) = s) [ "a b"; "100%"; "a+b/c?d"; "gr\195\188n"; "\000\255" ])
-
 (* what a client may write for it *)
 let ways =
   let escaped = String.concat "" (List.map (function '/' -> "/" | c -> Printf.sprintf "%%%02x" (Char.code c)) (List.of_seq (String.to_seq path))) in

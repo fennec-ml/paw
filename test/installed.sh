@@ -23,7 +23,8 @@ expected=$(awk '/^\$ curl localhost:4000/ { getline; print; exit }' README.md)
 state=$(git stash create)
 git archive "${state:-HEAD}" | tar xf - -C "$there/source"
 cd "$there/source"
-dune build --root . --profile release @install
+dune build --root . --release --workspace release.workspace @install
+if grep -n hunt _build/default/META.paw; then echo "whoever installs paw would get hunt" >&2; exit 1; fi
 dune install --root . --profile release --prefix "$there/prefix" --display quiet
 rm -rf "$there/source"
 # what a switch of opam knows by itself

@@ -39,3 +39,6 @@ let rec is_client_gone = function
   | Eio.Io (Eio.Exn.X (Eio_unix.Unix_error ((EPIPE | ECONNRESET | ECONNABORTED | ENOTCONN | ETIMEDOUT), _, _)), _) -> true
   | Eio.Exn.Multiple several -> List.for_all (fun (e, _) -> is_client_gone e) several
   | _ -> false
+
+let%test "a client that has left is no failure" =
+  is_client_gone End_of_file && is_client_gone (Eio.Net.err (Connection_reset (Eio_unix.Unix_error (Unix.ECONNRESET, "read", "")))) && not (is_client_gone (Failure "Broken pipe"))

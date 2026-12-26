@@ -1,2 +1,8 @@
 available: os != "win32"
 x-maintenance-intent: ["(latest)"]
+# the tests stand in the code, so the library that is installed is built without them, and without hunt (release.workspace)
+build: [
+  ["dune" "subst"] {dev}
+  ["dune" "build" "-p" name "-j" jobs "--workspace" "release.workspace" "@install" "@doc" {with-doc}]
+  ["dune" "build" "-p" name "-j" jobs "--build-dir" "_test" "@runtest"] {with-test}
+]

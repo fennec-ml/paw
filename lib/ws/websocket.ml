@@ -2,6 +2,6 @@
 
 let make ?origins ?protocols ?max_message path setup : Pipeline.t =
   Option.iter (List.iter (fun origin -> ignore (Origin.rule origin))) origins;
-  let path = Paw_path.plain path in
+  let path = Path.plain path in
   let upgrade c = Conn.upgrade c ?origins ?protocols ?max_message setup in
   fun c -> if Conn.path c = path then Conn.enter c upgrade else c

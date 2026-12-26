@@ -2,7 +2,7 @@
 
 ## Before the first one
 
-[hunt](https://github.com/ocaml/opam-repository/pull/31533) has to be on opam, since opam runs paw's tests with it. Everybody has to see the repository, and a mistake that endangers servers needs a
+hunt 0.1.4 has to be on opam, since opam runs paw's tests with it. Everybody has to see the repository, and a mistake that endangers servers needs a
 way to the maintainers alone:
 
 ```sh

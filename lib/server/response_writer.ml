@@ -16,6 +16,10 @@ let harmless_name k =
 (* See header_stubs.c. All of them at once. *)
 external put_headers : Bytes.t -> int -> Headers.t -> int = "paw_put_headers" [@@noalloc]
 let put_headers w headers = if headers <> [] then Out.with_room w (fun buffer at -> put_headers buffer at headers)
+let%test "neither a value nor a name of a header begins another one" =
+  let header k v = let b = Buffer.create 100 in let w = Out.make (fun buffer ~len text -> Buffer.add_subbytes b buffer 0 len; Buffer.add_string b text) in put_headers w [ (k, v) ]; Out.flush w; Buffer.contents b in
+  header "x-tag" "a\r\nset-cookie: b" = "x-tag: a  set-cookie: b\r\n"
+  && header "x-a: b\r\nset-cookie" "c" = "x-a--b--set-cookie: c\r\n"
 
 let first_line status = String.concat "" [ "HTTP/1.1 "; string_of_int status; " "; Http.reason_phrase status; "\r\n" ]
 let first_lines = Array.init 600 first_line

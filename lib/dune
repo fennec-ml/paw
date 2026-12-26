@@ -1,5 +1,4 @@
-; All of it is one library, in folders by what it is about. What a path says (path/) is one of its own, for the pages in a browser read
-; paths, too.
+; All of it is one library, in folders by what it is about.
 (library
  (name paw)
  (public_name paw)
@@ -8,7 +7,6 @@
   (language c)
   (names dial_stubs http_parse_stubs hash_stubs header_stubs open_files_stubs poller_stubs))
  (libraries
-  paw-path
   unix
   eio
   eio.unix
@@ -31,6 +29,12 @@
   mtime
   mtime.clock.os
   optint
-  zarith))
+  zarith)
+ (preprocess
+  (pps untested))
+ (inline_tests
+  (backend hunt.ppx))
+ (instrumentation
+  (backend hunt.ppx)))
 
 (include_subdirs unqualified)

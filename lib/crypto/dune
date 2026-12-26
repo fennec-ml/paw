@@ -9,4 +9,10 @@
  (libraries digestif)
  (foreign_stubs
   (language c)
-  (names gcm_stubs sha256_stubs)))
+  (names gcm_stubs sha256_stubs))
+ (preprocess
+  (pps untested))
+ (inline_tests
+  (backend hunt.ppx))
+ (instrumentation
+  (backend hunt.ppx)))

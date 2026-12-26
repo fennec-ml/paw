@@ -123,12 +123,11 @@ let explained { connection; name; _ } use =
   | exception Paw_tls.Tls_eio.Tls_failure why -> say name "speaks no TLS that is understood here: %s" (Paw_tls.Engine.string_of_failure why)
   | exception Paw_tls.Tls_eio.Tls_alert why -> say name "does not go on with TLS: %s" (Paw_tls.Packet.alert_type_to_string why)
 
-let connect_ ?sleep ~net ?patience ?public ~host ~port use =
+let connect ~net ?patience ?public ~host ~port use =
   Eio.Switch.run @@ fun sw ->
-  let t = on ~sw ?sleep ~net ?patience ?public ~host ~port () in
+  let t = on ~sw ~net ?patience ?public ~host ~port () in
   explained t (fun () -> use t)
 
-let connect ~net ?patience ?public ~host ~port use = connect_ ~net ?patience ?public ~host ~port use
 let wait_for t patience = t.connection.patience <- patience; t.connection.silence <- patience
 let may_be_silent t = t.connection.silence <- infinity
 let came t = t.connection.came

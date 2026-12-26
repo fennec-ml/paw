@@ -1,6 +1,6 @@
-; A path in all the ways to write it, for everybody who goes by one, and what is written in it, for whoever reads it.
+; A path in all the ways to write it, asked of a real server, for everybody who goes by one.
 
-(tests
- (names test_ways test_names)
+(test
+ (name test_ways)
  (package paw)
- (libraries paw paw-path eio eio_main hunt.unit unix))
+ (libraries paw eio eio_main hunt.unit unix))

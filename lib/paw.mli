@@ -335,6 +335,8 @@ module Host_pattern = Host_pattern
 module Places = Places
 module Listener = Listener
 module Url = Url
+module Path = Path
+module Pattern = Pattern
 module Setting = Setting
 
 (** {2 Certificates} *)

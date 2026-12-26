@@ -16,5 +16,5 @@ All changes are marked with `PAW`:
 
 ## To take a newer version
 
-Copy its files over these, look at what `git diff` says about each `PAW`, put those back, and run the tests. `test/unit/test_tls_flow.ml` tries every cipher against the client of the library. **This
+Copy its files over these, look at what `git diff` says about each `PAW`, put those back, and run the tests. `test/connections/test_tls_flow.ml` tries every cipher against the client of the library. **This
 has to be done for each release that closes a hole**: nobody gets that from opam for a copy.

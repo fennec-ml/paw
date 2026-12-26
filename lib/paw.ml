@@ -7,8 +7,8 @@ let pass = Pipeline.pass
 
 (* is a request at one of these paths, or below it? *)
 let at prefixes =
-  let prefixes = List.map Paw_path.plain prefixes in
-  fun c -> List.exists (fun above -> Paw_path.covers above (Conn.path c)) prefixes
+  let prefixes = List.map Path.plain prefixes in
+  fun c -> List.exists (fun above -> Path.covers above (Conn.path c)) prefixes
 
 let under prefixes = let is_there = at prefixes in fun paw c -> if is_there c then paw c else c
 let except prefixes = let is_there = at prefixes in fun paw c -> if is_there c then c else paw c
@@ -104,6 +104,30 @@ let app = Endpoint.app
 module Conn = Conn
 module Assigns = Assigns
 module Http = Http
+let%test "under: a prefix covers itself and below, on segment boundaries only" =
+  let covers above path = at [ above ] (Conn.make (Http.make_request ~meth:Http.GET ~path ())) in
+  covers "/admin" "/admin" && covers "/admin" "/admin/x" && covers "/admin/" "/admin/x" && covers "/admin/" "/admin"
+  && (not (covers "/admin" "/administrator")) && (not (covers "/admin" "/")) && covers "/" "/anything" && covers "" "/anything"
+
+let%test "except: everything but the named prefixes" =
+  let hits = ref 0 in
+  let tag : t = fun c -> incr hits; c in
+  let ran path =
+    let before = !hits in
+    ignore (except [ "/login"; "/invite" ] tag (Conn.make (Http.make_request ~meth:Http.GET ~path ())));
+    !hits > before
+  in
+  ran "/" && ran "/dens/7" && ran "/invitee" && (not (ran "/login")) && not (ran "/invite/abc")
+
+let%test "send: the one content type it names, the headers beside it" =
+  let c = send ~content_type:"application/rss+xml" ~headers:[ ("cache-control", "max-age=60") ] "<rss/>"
+      (Conn.make (Http.make_request ~meth:Http.GET ~path:"/feed.xml" ())) in
+  match Conn.resp c with
+  | Some r ->
+    List.filter (fun (k, _) -> String.lowercase_ascii k = "content-type") r.Http.headers = [ ("content-type", "application/rss+xml") ]
+    && List.mem ("cache-control", "max-age=60") r.Http.headers && r.Http.body = "<rss/>" && r.Http.status = 200
+  | None -> false
+
 module Headers = Headers
 module Cookie = Cookie
 module Mime = Mime
@@ -121,6 +145,8 @@ module Endpoint = Endpoint
 module Host_router = Host_router
 module Host_pattern = Host_pattern
 module Url = Url
+module Path = Path
+module Pattern = Pattern
 module Sitemap = Sitemap
 module Session = Session
 module Secret = Secret
@@ -174,3 +200,21 @@ module Parts = struct
   module Sni = Sni
   module Acme_client = Acme_client
 end
+
+let%test_unit "a name in a path is what it means to whoever serves it" =
+  let app =
+    endpoint ~name:"app" ()
+    |> use (under [ "/files/private" ] (fun c -> Conn.text ~status:403 c "no"))
+    |> get "/tags/:tag" (fun c -> Conn.text c (Conn.segment c "tag"))
+    |> get "/files/*rest" (fun c -> Conn.text c (Conn.segment c "rest"))
+    |> use (Route.get "/paw/:tag" (fun c -> Conn.text c (Conn.segment c "tag")))
+    |> get "/names/*" (fun c -> Conn.text c (String.concat "|" (Conn.path_names c)))
+  in
+  let says path expected = Hunt_unit.check_eq path ~show:Fun.id ~expected ~got:((run (Endpoint.handler app) (Http.make_request ~meth:GET ~path ())).body) in
+  says "/tags/gr%C3%BCn" "gr\195\188n";
+  says "/tags/AC%2FDC" "AC/DC";
+  says "/paw/AC%2FDC" "AC/DC";
+  says "/names/AC%2FDC/%C3%BC" "names|AC/DC|\195\188";
+  says "/files/private/x" "no";
+  (* it is not below the guarded path, and does not look so either *)
+  says "/files/private%2Fx" "private%2Fx"

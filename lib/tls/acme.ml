@@ -33,6 +33,17 @@ let auto ?email ?store ?staging ?domains ?directory ?dns_provider ?on_demand () 
   let email = match Setting.get "ACME_EMAIL" with None -> email | set -> set in
   { email; store = (match store with Some store -> store | None -> Cert_store.file ~dir:(usual_folder ())); directory; domains; dns_provider; on_demand }
 
+let%test "the environment has the last word, and what cannot be understood is told" =
+  let store = Cert_store.memory () in
+  let with_ ?directory ~email ~staging f =
+    Hunt_unit.with_env [ ("PAW_ACME_EMAIL", email); ("PAW_ACME_STAGING", staging) ] (fun () -> f (auto ~email:"app@a.test" ~store ~staging:true ?directory ()))
+  in
+  with_ ~email:"" ~staging:"" (fun c -> (c.email, c.directory) = (Some "app@a.test", Ok letsencrypt_staging))
+  && with_ ~email:"ops@a.test" ~staging:"0" (fun c -> (c.email, c.directory) = (Some "ops@a.test", Ok letsencrypt_prod))
+  && with_ ~email:"" ~staging:"ture" (fun c -> c.directory = Error {|PAW_ACME_STAGING is "ture", and it can be 1 or 0|})
+  && List.for_all (fun (staging, directory) -> with_ ~directory:"https://ca.a.test/dir" ~email:"" ~staging (fun c -> c.directory = directory))
+       [ ("", Ok "https://ca.a.test/dir"); ("0", Ok "https://ca.a.test/dir"); ("1", Ok letsencrypt_staging); ("ture", Error {|PAW_ACME_STAGING is "ture", and it can be 1 or 0|}) ]
+
 let domains config = config.domains
 let any_name config = Option.is_some config.on_demand
 let wildcards config = Option.is_some config.dns_provider
@@ -42,6 +53,13 @@ let wildcards config = Option.is_some config.dns_provider
 let apart ~directory (store : Cert_store.t) =
   let own key = match String.split_on_char '/' directory with _ :: _ :: host :: _ when directory <> letsencrypt_prod -> host ^ "/" ^ key | _ -> key in
   { Cert_store.get = (fun key -> store.get (own key)); put = (fun key -> store.put (own key)); delete = (fun key -> store.delete (own key)); with_lease = (fun key -> store.with_lease (own key)) }
+
+let%test "what the authority for trying out gave is not taken for a certificate that others trust" =
+  let store = Cert_store.memory () in
+  let trying = apart ~directory:letsencrypt_staging store and real = apart ~directory:letsencrypt_prod store in
+  trying.put "a.test.pem" "tried";
+  real.get "a.test.pem" = None && trying.get "a.test.pem" = Some "tried"
+  && (real.put "a.test.pem" "real"; store.get "a.test.pem" = Some "real" && trying.get "a.test.pem" = Some "tried")
 
 (* one account for all that share the store, whichever of them comes first *)
 let rec account (store : Cert_store.t) ~wait =
@@ -54,6 +72,13 @@ let rec account (store : Cert_store.t) ~wait =
     let make () = if store.get "account.pem" = None then store.put "account.pem" (X509.Private_key.encode_pem (X509.Private_key.generate ~bits:2048 `RSA)) in
     if not (store.with_lease "account" make) then wait ();
     account store ~wait
+
+let%test "an account that cannot be read is told, and not replaced by another one" =
+  let store = Cert_store.memory () in
+  store.put "account.pem" "half of a k";
+  match account store ~wait:ignore with
+  | _ -> false
+  | exception Failure why -> Hunt_unit.contains why "account.pem in the store is no private key"
 
 (* longer than all that may take a while by itself, so this is for what the app does with its DNS or its store *)
 let long = 600.

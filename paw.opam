@@ -49,28 +49,20 @@ depends: [
   "mtime" {>= "2.1.0"}
   "ohex" {>= "0.2.0"}
   "optint" {>= "0.3.0"}
-  "paw-path" {= version}
   "ptime" {>= "1.2.0"}
+  "ppxlib" {>= "0.36.0" & build}
   "x509" {>= "1.2.0"}
   "zarith" {>= "1.13"}
   "zlib" {>= "0.8"}
-  "hunt" {>= "0.1.3" & with-test}
+  "hunt" {>= "0.1.4" & with-test}
   "odoc" {with-doc}
-]
-build: [
-  ["dune" "subst"] {dev}
-  [
-    "dune"
-    "build"
-    "-p"
-    name
-    "-j"
-    jobs
-    "@install"
-    "@runtest" {with-test}
-    "@doc" {with-doc}
-  ]
 ]
 dev-repo: "git+https://github.com/fennec-ml/paw.git"
 available: os != "win32"
 x-maintenance-intent: ["(latest)"]
+# the tests stand in the code, so the library that is installed is built without them, and without hunt (release.workspace)
+build: [
+  ["dune" "subst"] {dev}
+  ["dune" "build" "-p" name "-j" jobs "--workspace" "release.workspace" "@install" "@doc" {with-doc}]
+  ["dune" "build" "-p" name "-j" jobs "--build-dir" "_test" "@runtest"] {with-test}
+]

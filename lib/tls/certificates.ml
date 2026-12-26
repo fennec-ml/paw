@@ -45,6 +45,24 @@ let read pem =
     | exception Failure _ -> None)
   | Ok [] | Error _ -> None
 
+let%fixture days = 86400.
+
+(* what an authority gives now, for so long *)
+let%fixture given ~now ?(lasts = 90. *. days) name =
+  Mirage_crypto_rng_unix.use_default ();
+  let key = X509.Private_key.generate `P256 and subject = Common_name.subject name in
+  let request = Result.get_ok (X509.Signing_request.create subject key) in
+  let extensions = X509.Extension.(singleton Subject_alt_name (false, X509.General_name.(singleton DNS [ name ]))) in
+  let time at = Option.get (Ptime.of_float_s (Float.of_int (int_of_float at))) in
+  let certificate = Result.get_ok (X509.Signing_request.sign request ~valid_from:(time now) ~valid_until:(time (now +. lasts)) ~extensions key subject) in
+  X509.Private_key.encode_pem key ^ X509.Certificate.encode_pem certificate
+
+let%test "nothing breaks with what is no certificate, or one for another key" =
+  let one = given ~now:0. "a.test" and other = given ~now:0. "a.test" in
+  let cut text = String.sub text 0 (String.length text / 2) in
+  let key_of pem = List.hd (String.split_on_char 'C' pem) in
+  List.for_all (fun pem -> read pem = None) [ ""; "nonsense"; cut one; key_of one; X509.Private_key.encode_pem (X509.Private_key.generate `P256) ^ other ] && read one <> None
+
 let hold t site held =
   site.held <- Some held;
   t.tell (Printf.sprintf "%s has a certificate until %s" site.name (day held.until))

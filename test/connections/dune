@@ -1,0 +1,19 @@
+; What takes more than one module: requests over real connections, with and without TLS, a clock on which hours pass at once, and our
+; cipher beside another one. What a module does by itself is tested beside its code.
+
+(rule
+ (deps
+  (glob_files test_*.ml))
+ (action
+  (with-stdout-to
+   main.ml
+   (run sh %{dep:../main.sh}))))
+
+(test
+ (name main)
+ (package paw)
+ (flags
+  (:standard -open Paw__))
+ (libraries paw paw_crypto paw_tls eio eio.mock eio.unix eio_main digestif hunt.unit hunt.prop mirage-crypto mirage-crypto-pk mirage-crypto-rng.unix ptime unix x509 zlib cstruct mtime)
+ (preprocess
+  (pps hunt.ppx)))

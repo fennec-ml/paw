@@ -8,7 +8,7 @@ Each folder of `lib` stands on those before it.
 
 | | |
 |---|---|
-| `path` | What a path says. A package of its own, `paw-path`, since pages in a browser read paths, too. |
+| `path` | What a path says. Everybody who goes by a path goes by the one form that this gives it. |
 | `setting` `secret` | What the environment says; keys, tokens, and what is compared without telling how much of it was right. |
 | `http` | Requests, answers and what is in them. Nothing here waits, except where a body is read. |
 | `socket` | What the system tells of sockets, and what is to be sent to them. |
@@ -60,7 +60,7 @@ answer has left no trace.
 **Hosts count in development as in production.** The common port answers a host that no endpoint has with a 404, also when there is only one endpoint, so that tenants, wildcards and a forgotten host can be
 tried out with `curl -H "Host: …"`. The ports behind it are for the browser, which says `localhost`.
 
-**A path has one form.** `Paw_path.plain` makes it when the request is made, and routes, rules and files see nothing else. A slash that was escaped stays `%2F` in it, and only `segment`
+**A path has one form.** `Path.plain` makes it when the request is made, and routes, rules and files see nothing else. A slash that was escaped stays `%2F` in it, and only `segment`
 decodes that. A new way to compare paths would be a way around somebody's guard.
 
 **A guard is asked before the handler, whoever answers.** `use_matched` puts it into the connection, and routes, pages and files ask it through `Conn.enter`. If a paw answers without that, `check_answer`
@@ -105,13 +105,14 @@ A websocket over HTTP/2 is refused with `HTTP_1_1_REQUIRED`, and browsers then o
 
 ## Tests
 
-`dune runtest` runs all of them, with [hunt](https://github.com/fennec-ml/hunt).
+`dune runtest` runs all of them, with [hunt](https://github.com/fennec-ml/hunt). Those of a function stand right below it, in `lib`. They are not in what is installed.
+In `test` is what takes more than one module:
 
 | | |
 |---|---|
-| `test/unit` | Each module by itself, with sockets in memory and a clock that is told how late it is. Many are properties: whatever comes in, this is so. |
+| `test/connections` | Requests over a connection, with and without TLS, sockets in memory, and a clock on which hours pass at once. |
 | `test/sockets` | A real server and real connections, also slow ones, broken ones, and ones that mean harm. |
 | `test/certificates` | An authority of our own that orders, checks and refuses. `with_pebble.ml` orders from [Pebble](https://github.com/letsencrypt/pebble), when somebody starts both by hand. |
-| `test/paths` | What a program in a browser sees of `paw-path`. |
+| `test/paths` | One path in all the ways to write it, asked of a server for everybody who goes by a path. |
 | `test/doc` | Every example in the documentation is compiled. |
 | `test/installed.sh` | The first program of the README, built outside with the package as it is installed. Only CI runs it. |

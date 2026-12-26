@@ -1,4 +1,4 @@
-(** Which method a route answers, the same for {!Pipeline.on} and for {!Route_table}. What path it answers is {!Paw_pattern}'s.
+(** Which method a route answers, the same for {!Pipeline.on} and for {!Route_table}. What path it answers is {!Pattern}'s.
 
     {[ assert (Route_match.meth_matches Http.GET Http.HEAD) ]} *)
 

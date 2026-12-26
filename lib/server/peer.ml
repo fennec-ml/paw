@@ -145,6 +145,42 @@ let with_ ~(patience : Patience.t) socket f =
   | _ -> (
     match Eio.Switch.run (fun sw -> let t = make None in look_after t ~sw ~patience; f t) with step -> step | exception Gone -> Over)
 
+let%test_unit "what comes is counted, and one that is sent nothing may be silent" =
+  let ended =
+    Eio_main.run @@ fun env ->
+    Eio.Switch.run @@ fun outer ->
+    let ours, theirs = Eio_unix.Net.socketpair_stream ~sw:outer () in
+    let came_ = ref 0 in
+    let _ : Poller.step =
+      with_ ~patience:(Patience.seconds (Eio.Stdenv.mono_clock env) 0.001) ours @@ fun peer ->
+      let into = Cstruct.create 10 in
+      Eio.Time.sleep (Eio.Stdenv.clock env) 0.01;
+      Eio.Flow.copy_string "hello" theirs;
+      Hunt_unit.check "heard" (Eio.Flow.single_read (flow peer) into = 5 && Cstruct.to_string ~len:5 into = "hello");
+      came_ := came peer;
+      Poller.Over
+    in
+    !came_
+  in
+  Hunt_unit.check_eq "bytes" ~expected:"5" ~got:(string_of_int ended)
+
+let%test_unit "one can look at how it begins, and nothing of that is lost" =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let ours, theirs = Eio_unix.Net.socketpair_stream ~sw () in
+  ignore @@ with_ ~patience:(Patience.seconds (Eio.Stdenv.mono_clock env) 5.) ours @@ fun peer ->
+  let say () = Eio.Flow.copy_string "hel" theirs; Eio.Fiber.yield (); Eio.Flow.copy_string "lo you" theirs; Eio.Flow.shutdown theirs `Send in
+  let look () =
+    let first = beginning peer ~whole:(fun text -> String.length text >= 5) in
+    Hunt_unit.check "enough of it" (String.length first >= 5 && String.starts_with ~prefix:first "hello you");
+    Hunt_unit.check "the same once more" (beginning peer ~whole:(fun _ -> true) = first);
+    let into = Cstruct.create 2 in
+    Hunt_unit.check "and then all of it is read" (Eio.Flow.single_read (flow peer) into = 2 && Cstruct.to_string into ^ Eio.Flow.read_all (flow peer) = "hello you");
+    Hunt_unit.check_eq "counted once" ~expected:"9" ~got:(string_of_int (came peer))
+  in
+  Eio.Fiber.both say look;
+  Poller.Over
+
 let direct t = t.direct
 let patience t (patience : Patience.t) =
   match t.direct with Some socket -> { patience with run = (fun f -> Poller.patiently socket ~seconds:patience.seconds f) } | None -> patience
