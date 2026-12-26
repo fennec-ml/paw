@@ -97,7 +97,7 @@ let plain_door ~dev where plan https =
       None)
 
 let run ?(timeout = 30.) ?(request_timeout = 0.) ?(grace = 10.) ?(max_conns = 10_000) ?(max_body = 8 * 1024 * 1024) ?(held = []) ?proxied ?parallelism ?dev ?https
-    ?(on_error = Request_error.as_text) ?on_access ?(on_listen = fun (_ : Places.listening) -> ()) ~env router =
+    ?(on_error = Request_error.as_text) ?on_access ?(on_listen = fun (_ : Places.listening) -> ()) ?(on_stop = ignore) ~env router =
   Atomic.set of_eio (Some env);
   let dev = match dev with Some dev -> dev | None -> Setting.is_dev () in
   Secret.check (); (* one that is missing ends the server here, and not the first request that needs it *)
@@ -140,6 +140,7 @@ let run ?(timeout = 30.) ?(request_timeout = 0.) ?(grace = 10.) ?(max_conns = 10
       Eio.Fiber.fork ~sw (fun () ->
           Fun.protect ~finally:undo (fun () -> Eio.Fiber.first await_signal (fun () -> Eio.Promise.await (Drain.stopped drain)));
           Drain.begin_stop drain;
+          on_stop ();
           Drain.quiet drain ~clock ~grace;
           Drain.close_websockets drain ~clock;
           Eio.Promise.resolve tell_quiet ());
@@ -167,7 +168,7 @@ let%fixture free_port () =
 (* the server of a test is for this machine only: a firewall may ask about each new program that listens to others *)
 let%fixture at ?(host = "127.0.0.1") port = Hunt_unit.with_env [ (Setting.name "PORT", string_of_int port); (Setting.name "HOST", host) ]
 
-let%test "shutdown: an idle keep-alive connection doesn't hold SIGTERM; a request being answered finishes with connection: close [budget 600ms: a 150 ms request drains]" =
+let%test "shutdown: an idle keep-alive connection doesn't hold SIGTERM; a request being answered finishes with connection: close, and before that on_stop is told [budget 600ms: a 150 ms request drains]" =
   let port = free_port () in
   at port @@ fun () ->
   Eio_main.run @@ fun env ->
@@ -181,10 +182,11 @@ let%test "shutdown: an idle keep-alive connection doesn't hold SIGTERM; a reques
   | Error _ -> false
   | Ok router ->
     let listening, ready = Eio.Promise.create () in
-    let finished = ref None and slow = ref "" and idle_rest = ref None and signalled = ref infinity in
+    let finished = ref None and slow = ref "" and idle_rest = ref None and signalled = ref infinity and told = ref infinity in
     Eio.Switch.run (fun sw ->
         Eio.Fiber.fork ~sw (fun () ->
-            let r = run ~dev:false ~parallelism:1 ~on_listen:(fun _ -> Eio.Promise.resolve ready ()) ~env router in
+            let on_stop () = told := Eio.Time.now clock -. !signalled in
+            let r = run ~dev:false ~parallelism:1 ~on_listen:(fun _ -> Eio.Promise.resolve ready ()) ~on_stop ~env router in
             finished := Some (r, Eio.Time.now clock -. !signalled));
         Eio.Promise.await listening;
         let addr = `Tcp (Eio.Net.Ipaddr.V4.loopback, port) in
@@ -204,7 +206,7 @@ let%test "shutdown: an idle keep-alive connection doesn't hold SIGTERM; a reques
         (* the server closes the idle connection: reading it ends instead of blocking *)
         idle_rest := Some (Eio.Time.with_timeout clock 2.0 (fun () -> Ok (Eio.Buf_read.take_all idle_r))));
     (* returned well inside the 10 s grace: the idle connection held nothing *)
-    (match !finished with Some (Ok (), took) -> took < 1.0 | _ -> false)
+    (match !finished with Some (Ok (), took) -> took < 1.0 && !told < took | _ -> false)
     && (match !idle_rest with Some (Ok _) -> true | _ -> false)
     && contains !slow "late"
     && contains (String.lowercase_ascii !slow) "connection: close"

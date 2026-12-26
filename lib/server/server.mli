@@ -50,7 +50,9 @@ val main : (Eio_unix.Stdenv.base -> 'a) -> 'a
     @param https where certificates come from. In production port 80 (or [PAW_HTTP_PORT]) is open, too, and sends everybody on to there.
     @param on_error the answers to what goes wrong, {!Request_error.as_text} without it
     @param on_access hears of each request when it is over. If nobody listens it costs nothing.
-    @param on_listen hears when it listens, and where *)
+    @param on_listen hears when it listens, and where
+    @param on_stop hears when the end begins, before the last requests are waited for: the moment to take on no more work of one's own. It must
+    not wait for anything. What is still to be finished then has its time once [run] has returned *)
 val run :
   ?timeout:float ->
   ?request_timeout:float ->
@@ -65,6 +67,7 @@ val run :
   ?on_error:(Request_error.t -> Http.response) ->
   ?on_access:(Access.t -> unit) ->
   ?on_listen:(Places.listening -> unit) ->
+  ?on_stop:(unit -> unit) ->
   env:Eio_unix.Stdenv.base ->
   Endpoint.t Host_router.t ->
   (unit, [ `Bad_plan of string | `Port_in_use of int ]) result
