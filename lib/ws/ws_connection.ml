@@ -54,7 +54,9 @@ let serve ~sw ~clock ~came ?(ping_every = 30.) ?mask ?leaving ?protocol ?(max_me
       post (Ws.close_frame ~reason code)
     end
   in
-  let ws = Ws_channel.make ?protocol ~send_binary:(send Binary) ~flush:(fun () -> until_waiting_at_most 0) ~close (send Text) in
+  let looks : unit Eio.Stream.t = Eio.Stream.create max_int and is_asked = Atomic.make false in
+  let look () = if not (Atomic.get over || Atomic.exchange is_asked true) then Eio.Stream.add looks () in
+  let ws = Ws_channel.make ?protocol ~send_binary:(send Binary) ~flush:(fun () -> until_waiting_at_most 0) ~look ~close (send Text) in
 
   (* What goes out in one go is compressed as one text. Nothing waits in here, so nobody else uses the deflater meanwhile. *)
   let put frame =
@@ -84,20 +86,26 @@ let serve ~sw ~clock ~came ?(ping_every = 30.) ?mask ?leaving ?protocol ?(max_me
 
   (* It is there if something has come from it, or if its own message is still being answered: nobody reads what it sends then. While
      something is on its way to it, [Peer] sees whether it goes on, and it could not say anything before it has that. *)
-  let rec watch ~silent ~before =
-    match Eio.Time.with_timeout clock ping_every (fun () -> Ok (Eio.Promise.await interrupted)) with
+  let ask going_on =
+    match ws.may_stay () with
+    | true -> going_on ()
+    | false -> `Close 1008 (* Policy Violation *)
+    | exception (Eio.Cancel.Cancelled _ as e) -> raise e
+    | exception e -> failed e (Printexc.get_raw_backtrace ()); `Close 1011
+  in
+  let rec watch ?next ~silent ~before () =
+    let next = match next with Some at -> at | None -> Eio.Time.now clock +. ping_every in
+    let heard () = Eio.Fiber.first (fun () -> Eio.Promise.await interrupted) (fun () -> Eio.Stream.take looks; `Look) in
+    match Eio.Time.with_timeout clock (Float.max 0. (next -. Eio.Time.now clock)) (fun () -> Ok (heard ())) with
     | Ok `Too_slow -> `Close 1013 (* Try Again Later *)
     | Ok `Said -> Eio.Time.sleep clock farewell; `Gone (* it should have answered by now *)
+    (* whoever calls while the question is asked wants another one *)
+    | Ok `Look -> Atomic.set is_asked false; ask (watch ~next ~silent ~before)
     | Error `Timeout ->
       let now = came () and is_busy = Eio.Buf_write.pending_bytes w > 0 in
       let silent = if now <> before || is_busy || Atomic.get allowed = max_int then 0 else silent + 1 in
       if silent = patience then `Gone
-      else
-        match ws.may_stay () with
-        | true -> if not is_busy then post (frame Ping); watch ~silent ~before:now
-        | false -> `Close 1008 (* Policy Violation *)
-        | exception (Eio.Cancel.Cancelled _ as e) -> raise e
-        | exception e -> failed e (Printexc.get_raw_backtrace ()); `Close 1011
+      else ask (fun () -> if not is_busy then post (frame Ping); watch ~silent ~before:now ())
   in
 
   let next () =
@@ -160,7 +168,7 @@ let serve ~sw ~clock ~came ?(ping_every = 30.) ?mask ?leaving ?protocol ?(max_me
   let last =
     Fun.protect ~finally:ended @@ fun () ->
     let going_away leaving () = Eio.Promise.await leaving; `Close 1001 in
-    let last = Eio.Fiber.any ((fun () -> read None) :: (fun () -> watch ~silent:0 ~before:(came ())) :: Option.to_list (Option.map going_away leaving)) in
+    let last = Eio.Fiber.any ((fun () -> read None) :: watch ~silent:0 ~before:(came ()) :: Option.to_list (Option.map going_away leaving)) in
     why := if Atomic.get is_closing then !closed_by_app else (match last with `Gone -> (1006, "") | `Close code -> (code, "") | `Closed why -> why);
     last
   in
@@ -279,6 +287,26 @@ let%test_unit "whoever may not stay is closed, and one of whom that cannot be sa
       may_stay := (fun () -> failwith "the database is away");
       ends_with 1011);
   Hunt_unit.check "asked again and again, and closed once" (!looks = 3 && !ended = 2 && !failures = 1)
+
+let%test_unit "who calls for a look gets it at once, once for many calls, and from another domain; the answer counts as ever" =
+  let looks = ref 0 and channel = ref None in
+  let setup (ch : Ws_channel.t) = channel := Some ch; ch.may_stay <- (fun () -> incr looks; !looks < 3) in
+  serving ~ping_every:60. setup (fun ~clock connect ->
+      let browser, over = connect () in
+      let r = ears browser in
+      let rec until n = if !looks < n then begin Eio.Time.sleep clock 0.001; until n end in
+      while !channel = None do Eio.Time.sleep clock 0.001 done;
+      let look () = (Option.get !channel).look () in
+      for _ = 1 to 5 do look () done;
+      until 1;
+      Eio.Time.sleep clock 0.005;
+      Hunt_unit.check "five calls, one look" (!looks = 1);
+      Domain.join (Domain.spawn look);
+      until 2;
+      look ();
+      Hunt_unit.check_eq "the third says no" ~expected:(closed_ 1008) ~got:(hear_ r);
+      Eio.Promise.await over;
+      look ())
 
 let%test_unit "what a client has asked for is as long as it has to be, and takes the time it takes [budget 1000ms: 40 MB through a socket, waits]" =
   let clock_ = ref None in

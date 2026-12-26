@@ -28,6 +28,9 @@ type t = {
   mutable may_stay : unit -> bool;
       (** set it to be asked every thirty seconds, for as long as somebody is signed in, for example. Once it says no, the websocket is
           closed. A browser connects again, as whoever it is by then. *)
+  look : unit -> unit;
+      (** has [may_stay] asked at once, for whoever knows that something has changed. It waits for nothing and may be called from any fiber and any domain; the
+          question is asked in a fiber of the websocket. Of many calls before that, one question comes. *)
 }
 
 (** One that is connected to nothing: what is sent goes to this function. For tests of what an app does with it.
@@ -39,4 +42,4 @@ type t = {
       ch.on_text "hare";
       assert (!told = [ "echo: hare" ])
     ]} *)
-val make : ?protocol:string -> ?send_binary:(string -> unit) -> ?flush:(unit -> unit) -> ?close:(?code:int -> ?reason:string -> unit -> unit) -> (string -> unit) -> t
+val make : ?protocol:string -> ?send_binary:(string -> unit) -> ?flush:(unit -> unit) -> ?look:(unit -> unit) -> ?close:(?code:int -> ?reason:string -> unit -> unit) -> (string -> unit) -> t

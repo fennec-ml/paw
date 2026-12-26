@@ -11,8 +11,9 @@ type t = {
   mutable on_close : unit -> unit;
   mutable closed : (int * string) option;
   mutable may_stay : unit -> bool;
+  look : unit -> unit;
 }
 
-let make ?protocol ?(send_binary = ignore) ?(flush = ignore) ?(close = fun ?code:_ ?reason:_ () -> ()) send =
+let make ?protocol ?(send_binary = ignore) ?(flush = ignore) ?(look = ignore) ?(close = fun ?code:_ ?reason:_ () -> ()) send =
   { send; send_binary; flush; close; protocol; on_text = ignore; on_binary = (fun _ -> close ~code:1003 ~reason:"only texts are read here" ()); on_close = ignore;
-    closed = None; may_stay = (fun () -> true) }
+    closed = None; may_stay = (fun () -> true); look }
