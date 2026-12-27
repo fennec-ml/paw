@@ -31,8 +31,7 @@ let rec plant at route = function
 let build routes =
   let fixed = Hashtbl.create 16 and tree = node () and has_tree = ref false in
   List.iteri
-    (fun order (meth, declared, value) ->
-      let pattern = Pattern.of_string declared in
+    (fun order (meth, declared, pattern, value) ->
       match Pattern.path pattern with
       | Some path ->
         let route = { order; meth; declared = path; pattern; value } in
@@ -42,6 +41,8 @@ let build routes =
         plant tree { order; meth; declared; pattern; value } (Pattern.steps pattern))
     routes;
   { fixed; tree; has_tree = !has_tree }
+
+let%fixture built routes = build (List.map (fun (meth, declared, value) -> (meth, declared, Pattern.of_string declared, value)) routes)
 
 let rec first meth = function [] -> None | route :: others -> if Route_match.meth_matches route.meth meth then Some route else first meth others
 
@@ -82,7 +83,7 @@ let%prop "the route is the one that is found by trying all of them" [@count 500]
   let written (_, steps) = "/" ^ String.concat "/" (List.map step (few steps)) ^ if List.length steps > 3 then "/*rest" else "" in
   let routes = List.mapi (fun i route -> ((if fst route then Http.GET else POST), written route, i)) routes in
   let path = Path.plain ("/" ^ String.concat "/" (List.map name (few path))) in
-  let table = build routes in
+  let table = built routes in
   List.for_all (fun meth -> Option.map value (find table meth path) = by_hand routes meth path) [ Http.GET; HEAD; POST ]
 
 let dispatch t conn =
@@ -114,7 +115,7 @@ let%fixture routes_ =
     (Http.GET, "/files/*rest", (fun c -> Conn.text c ("file:" ^ Option.value (Conn.path_param c "rest") ~default:"?")));
   ]
 
-let%fixture table_ () = build routes_
+let%fixture table_ () = built routes_
 let%test "static O(1) hit" = body (table_ ()) (req_ "/") = "home"
 let%test "static beats param (most-specific) regardless of declaration" = body (table_ ()) (req_ "/users/me") = "me"
 let%test "param capture" = body (table_ ()) (req_ "/users/42") = "user:42"
@@ -140,14 +141,16 @@ let conflicts routes =
   (* how a hole is called makes no difference to what it takes *)
   let same = function Pattern.Name name -> Pattern.Name name | One _ -> One "" | Rest _ -> Rest "" in
   List.filter_map
-    (fun (meth, declared) ->
-      let key = (meth, List.map same (Pattern.steps (Pattern.of_string declared))) in
+    (fun (meth, declared, pattern) ->
+      let key = (meth, List.map same (Pattern.steps pattern)) in
       match Hashtbl.find_opt seen key with
       | None -> Hashtbl.replace seen key declared; None
       | Some first when first = declared -> Some (Printf.sprintf "route %s %s is declared more than once" (Http.string_of_meth meth) declared)
       | Some first -> Some (Printf.sprintf "route %s %s takes the same paths as %s, which comes first" (Http.string_of_meth meth) declared first))
     routes
 
+let%fixture found routes = conflicts (List.map (fun (meth, declared) -> (meth, declared, Pattern.of_string declared)) routes)
+
 let%test "conflicts" =
-  conflicts [ (GET, "/x"); (POST, "/x"); (GET, "/users/me"); (GET, "/users/:id"); (GET, "/users/*rest") ] = []
-  && List.length (conflicts [ (GET, "/x"); (GET, "/x/"); (GET, "/users/:id"); (GET, "/users/:name") ]) = 2
+  found [ (GET, "/x"); (POST, "/x"); (GET, "/users/me"); (GET, "/users/:id"); (GET, "/users/*rest") ] = []
+  && List.length (found [ (GET, "/x"); (GET, "/x/"); (GET, "/users/:id"); (GET, "/users/:name") ]) = 2

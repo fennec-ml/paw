@@ -4,7 +4,8 @@ type route_info = { meth : Http.meth; path : string; doc : string }
 
 (* what [describe] answers depends on all routes, also on those that come later *)
 type handler = Is of Pipeline.t | Of_all of (route_info list -> Pipeline.t)
-type route = { info : route_info; handler : handler; body : Body.policy option }
+(* the path is read once, for the table and for whoever compares the routes *)
+type route = { info : route_info; pattern : Pattern.t; handler : handler; body : Body.policy option }
 type item = Paw of Pipeline.t | Route of route
 
 type t = {
@@ -42,7 +43,7 @@ let max_body n t = { t with max_body = Some n }
 let on_error f t = { t with on_error = Some f }
 let errors t = t.on_error
 
-let add meth ?(doc = "") ?body path handler t = { t with items = Route { info = { meth; path; doc }; handler; body } :: t.items }
+let add meth ?(doc = "") ?body path handler t = { t with items = Route { info = { meth; path; doc }; pattern = Pattern.of_string path; handler; body } :: t.items }
 let get ?doc path handler = add GET ?doc path (Is handler)
 let post ?doc ?body path handler = add POST ?doc ?body path (Is handler)
 let put ?doc ?body path handler = add PUT ?doc ?body path (Is handler)
@@ -74,8 +75,8 @@ let app ?(at = "/") pages =
 
 let declared t = List.filter_map (function Route route -> Some route | Paw _ -> None) (List.rev t.items)
 let routes t = List.map (fun route -> route.info) (declared t)
-let table_of routes = Route_table.build (List.map (fun (route, value) -> (route.info.meth, route.info.path, value)) routes)
-let conflicts t = Route_table.conflicts (List.map (fun { meth; path; _ } -> (meth, path)) (routes t))
+let table_of routes = Route_table.build (List.map (fun (route, value) -> (route.info.meth, route.info.path, route.pattern, value)) routes)
+let conflicts t = Route_table.conflicts (List.map (fun { info = { meth; path; _ }; pattern; _ } -> (meth, path, pattern)) (declared t))
 let%test "conflicts: duplicate GET path is flagged" =
   let e = make ~name:"x" () |> get "/a" (fun c -> c) |> get "/a" (fun c -> c) in
   List.length (conflicts e) = 1

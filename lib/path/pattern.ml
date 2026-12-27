@@ -11,7 +11,7 @@ let of_string pattern =
     | [ "*" ] -> [ Rest "*" ]
     | [ name ] when name.[0] = '*' -> [ Rest (called name) ]
     | name :: after when name.[0] = ':' -> One (called name) :: steps after
-    | name :: after -> List.map (fun name -> Name name) (Path.split (Path.plain name)) @ steps after
+    | name :: after -> List.map (fun name -> Name name) (Path.split (Path.plain ("/" ^ name))) @ steps after
   in
   steps (Path.split pattern)
 
