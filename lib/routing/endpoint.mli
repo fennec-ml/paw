@@ -55,6 +55,14 @@ type page = unit -> [ `Html of int * string | `Json of int * string | `Text of i
     that says that there is no such page has a 404. *)
 val app : ?at:string -> (string -> page option) -> t -> t
 
+(** How the paths of requests are read, before any paw or route sees one: an old way to write an address, or a second one in another language, becomes the
+    one that the routes have. It gets a plain path and gives one. {!Conn.raw_path} stays what the client wrote.
+    {[
+      let german = function "/ueber-uns" -> "/about" | path -> path
+      let site = Endpoint.make ~name:"site" () |> Endpoint.read_paths german |> Endpoint.get "/about" (fun c -> Conn.text c "We are foxes")
+    ]} *)
+val read_paths : (string -> string) -> t -> t
+
 (** How many bytes a body has at most, for all routes that say nothing about it themselves. Without it that is what the server says. *)
 val max_body : int -> t -> t
 

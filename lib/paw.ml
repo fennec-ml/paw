@@ -98,6 +98,7 @@ let delete = Endpoint.delete
 let patch = Endpoint.patch
 let describe = Endpoint.describe
 let max_body = Endpoint.max_body
+let read_paths = Endpoint.read_paths
 let on_error = Endpoint.on_error
 let form = Endpoint.form
 let app = Endpoint.app

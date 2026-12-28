@@ -105,6 +105,9 @@ val app : ?at:string -> (string -> Endpoint.page option) -> Endpoint.t -> Endpoi
 (** How many bytes a body has at most, for all routes that say nothing about it themselves. Without it that is 8 MB. *)
 val max_body : int -> Endpoint.t -> Endpoint.t
 
+(** How the paths of requests are read, before any paw or route sees one, see {!Endpoint.read_paths}. *)
+val read_paths : (string -> string) -> Endpoint.t -> Endpoint.t
+
 (** Its own answers to what goes wrong: an address that there is not, a handler that raises, a body that is too large. They come before the
     [~on_error] of {!serve}, and know the connection.
 

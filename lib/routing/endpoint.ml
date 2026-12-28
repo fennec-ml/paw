@@ -14,12 +14,13 @@ type t = {
   items : item list;  (* the last one first *)
   matched : Pipeline.t list;  (* the last one first *)
   max_body : int option;
+  read : (string -> string) option;  (* of a path *)
   on_error : (Conn.t -> Request_error.t -> Http.response) option;
 }
 
 type page = unit -> [ `Html of int * string | `Json of int * string | `Text of int * string ]
 
-let make ~name ?(hosts = [ "*" ]) () = { name; hosts; items = []; matched = []; max_body = None; on_error = None }
+let make ~name ?(hosts = [ "*" ]) () = { name; hosts; items = []; matched = []; max_body = None; read = None; on_error = None }
 let name t = t.name
 let%test "name is carried" =
   let e = make ~name:"app" ~hosts:[ "app.example.com" ] () in
@@ -40,6 +41,7 @@ let prepend paw t = { t with items = t.items @ [ Paw paw ] }
 let use_matched paw t = { t with matched = paw :: t.matched }
 let pipe_matched paws t = List.fold_left (Fun.flip use_matched) t paws
 let max_body n t = { t with max_body = Some n }
+let read_paths f t = { t with read = Some (match t.read with Some before -> fun path -> f (before path) | None -> f) }
 let on_error f t = { t with on_error = Some f }
 let errors t = t.on_error
 
@@ -105,6 +107,7 @@ let handler t =
   in
   let together, paws = List.fold_left add ([], []) t.items in
   let asked = Pipeline.seq (close together paws) in
+  let asked = match t.read with Some read -> fun c -> asked (Conn.override_path c (read (Conn.path c))) | None -> asked in
   match t.matched with
   | [] -> asked
   | guards ->
@@ -352,9 +355,11 @@ let%test "overlap: all decline -> no answer (the server then 404s)" =
   let b = make ~name:"b" ~hosts:[ "app.com" ] () |> get "/b" (fun c -> Conn.text c "b") in
   first_answer (req_ "/neither") [ a; b ] = None
 
+let as_read t path = match t.read with Some read -> read path | None -> path
+
 let allowed_methods t =
   let table = table_of (List.map (fun route -> (route, ())) (declared t)) in
-  fun ~path -> Route_table.methods table path
+  fun ~path -> Route_table.methods table (as_read t path)
 
 let%test "allowed_methods: a static path lists its declared methods" =
   let e = make ~name:"x" () |> get "/a" (fun c -> c) |> post "/a" (fun c -> c) |> get "/b" (fun c -> c) in
@@ -375,4 +380,10 @@ let body t =
   if List.for_all (fun route -> route.body = None) routes then fun _ _ -> otherwise
   else
     let table = table_of (List.map (fun route -> (route, route.body)) routes) in
-    fun meth path -> match Option.bind (Route_table.find table meth path) Route_table.value with Some _ as policy -> policy | None -> otherwise
+    fun meth path -> match Option.bind (Route_table.find table meth (as_read t path)) Route_table.value with Some _ as policy -> policy | None -> otherwise
+
+let%test "read_paths: a path that is written in another way is that of the route, for all who go by it" =
+  let german path = if path = "/zoo/dachse" then "/zoo/badgers" else path in
+  let e = make ~name:"zoo" () |> read_paths german |> use (fun c -> if Conn.path c = "/zoo/badgers" then c else Conn.text c "a paw saw another one")
+          |> post ~body:(`Whole 7) "/zoo/badgers" (fun c -> Conn.text c (Conn.path c ^ " " ^ Conn.raw_path c)) in
+  (Pipeline.run (handler e) (req_ ~meth:POST "/zoo/dachse")).Http.body = "/zoo/badgers /zoo/dachse" && allowed_methods e ~path:"/zoo/dachse" = [ Http.POST ] && body e POST "/zoo/dachse" = Some (`Whole 7)

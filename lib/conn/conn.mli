@@ -279,6 +279,9 @@ val set_path_params : t -> (string * string) list -> t
 (** What {!meth} says from now on. *)
 val override_method : t -> Http.meth -> t
 
+(** What {!path} says from now on, a plain one. For all rules of an endpoint there is {!Endpoint.read_paths}. *)
+val override_path : t -> string -> t
+
 (** What {!remote_ip} says from now on. *)
 val override_remote_ip : t -> string -> t
 

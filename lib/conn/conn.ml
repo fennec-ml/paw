@@ -31,6 +31,7 @@ type t = {
   (* what paws have found out *)
   mutable assigns : Assigns.t;
   mutable meth_override : Http.meth option;
+  mutable path_override : string option;
   mutable ip_override : string option;
   mutable scheme_override : string option;
   mutable route : string;  (* as it was declared, or "" *)
@@ -43,7 +44,7 @@ type t = {
 
 let make ?body ?on_error req =
   { req; started_at = Access.now (); on_error; incoming = body; state = Open; status = 200; resp_headers = []; resp_body = ""; stream = None; upgrade = None;
-    before_send = []; before_send_last = []; query_params = None; cookies = None; form = None; assigns = Assigns.empty; meth_override = None;
+    before_send = []; before_send_last = []; query_params = None; cookies = None; form = None; assigns = Assigns.empty; meth_override = None; path_override = None;
     ip_override = None; scheme_override = None; route = ""; path_params = []; guard = None; error = None; access_sink = None }
 
 (* the request *)
@@ -55,7 +56,7 @@ let%test_unit "req returns the request" =
                ~headers:[ ("X-M", "a"); ("X-M", "b"); ("Cookie", "c=1") ] () in
   Hunt_unit.check_eq "req returns the request" ~expected:"/p" ~got:(req (make base)).Http.path
 
-let path c = c.req.path
+let path c = match c.path_override with Some path -> path | None -> c.req.path
 let%test_unit "path" =
   let base = Http.make_request ~meth:Http.GET ~path:"/p" () in
   Hunt_unit.check_eq "path" ~expected:"/p" ~got:(path (make base))
@@ -325,6 +326,11 @@ let override_method c meth = c.meth_override <- Some meth; c
 let%test "override_method changes the effective method" =
   let c = override_method (make (req_ "/")) Http.DELETE in
   meth c = Http.DELETE
+
+let override_path c path = c.path_override <- Some path; c
+let%test "override_path changes what the path says, and not what the client wrote" =
+  let c = override_path (make (req_ "/dachse")) "/badgers" in
+  path c = "/badgers" && raw_path c = "/dachse" && path_names c = [ "badgers" ]
 
 let override_remote_ip c ip = c.ip_override <- Some ip; c
 let override_scheme c scheme = c.scheme_override <- Some scheme; c
