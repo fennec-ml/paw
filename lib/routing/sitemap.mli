@@ -7,13 +7,15 @@
 
     [robots.txt] says where it is: [Sitemap: https://example.com/sitemap.xml]. *)
 
-type entry = { loc : string; modified : float option; changefreq : string option; priority : float option }
+type entry = { loc : string; modified : float option; changefreq : string option; priority : float option; languages : (string * string) list }
 
 (** A page, by its path or a whole address.
     @param modified when it was changed, in seconds since 1970
     @param changefreq ["hourly"], ["daily"], ["weekly"] and so on
-    @param priority from 0 to 1, among the pages of this site *)
-val page : ?modified:float -> ?changefreq:string -> ?priority:float -> string -> entry
+    @param priority from 0 to 1, among the pages of this site
+    @param languages this page in each of its languages, itself as well: [[ ("en", "/en/fox"); ("de", "/de/fuchs"); ("x-default", "/en/fox") ]], where the last
+      is for everybody else *)
+val page : ?modified:float -> ?changefreq:string -> ?priority:float -> ?languages:(string * string) list -> string -> entry
 
 (** Asks for the pages each time.
     @param endpoint whose address stands before a path, as in {!Url.absolute} *)
